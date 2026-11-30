@@ -43,8 +43,6 @@ def market_open_now(now: datetime | None = None) -> bool:
         return False
     if wd >= 5:  # เสาร์/อาทิตย์ (จนถึงอาทิตย์ 22:00)
         return wd == 6 and minutes >= 22 * 60  # อาทิตย์ ≥ 22:00 = เปิดสัปดาห์ใหม่
-    if wd == 0 and minutes < 22 * 60:  # จันทร์ < 22:00 → ยังอยู่ในช่วงเปิดตลาดอาทิตย์/ก่อนเปิด
-        return False
     if 21 * 60 <= minutes < 22 * 60:  # ปิดรายวัน 21:00-22:00 UTC
         return False
     return True

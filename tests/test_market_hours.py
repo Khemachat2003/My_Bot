@@ -72,7 +72,12 @@ def test_market_open_sunday_evening_open():
 
 
 def test_market_open_monday_before_open():
-    # จันทร์ 21:59 → ปิดรายวัน
+    # จันทร์ 00:00, 06:00, 20:59 → เปิดต่อเนื่องจากอาทิตย์ 22:00 UTC
+    assert market_open_now(utc(2026, 8, 17, 0, 0)) is True
+    assert market_open_now(utc(2026, 8, 17, 6, 0)) is True
+    assert market_open_now(utc(2026, 8, 17, 20, 59)) is True
+    # จันทร์ 21:00-21:59 → ปิดรายวัน
+    assert market_open_now(utc(2026, 8, 17, 21, 0)) is False
     assert market_open_now(utc(2026, 8, 17, 21, 59)) is False
     # จันทร์ 22:00 → เปิด (หลังปิดรายวัน)
     assert market_open_now(utc(2026, 8, 17, 22, 0)) is True
