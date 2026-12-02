@@ -1,5 +1,8 @@
 // MTF สรุป — ภาพรวมทุกไทม์เฟรม (C-13 ตาม demo "สัญญาณหลายไทม์เฟรม")
-// คำนวณจริงจาก /api/candles (1m..4h) ทุก TF: แนวโน้ม (EMA50 + ความชัน) + RSI + ADX
+// คำนวณจริงจาก /api/candles (1m..4h) ทุก TF ของ frxXAUUSD (ทองคำ):
+//   - เทรน     = EMA100 เทียบ EMA200 ของ TF นั้นเอง (up/dn/side)
+//   - แท่งล่าสุด = body แท่งที่ปิดแล้วล่าสุดของ TF นั้น + ตัดสินใหญ่/ปกติ (เทียบ avg 20 แท่ง)
+//   - RSI/ADX  = คำนวณจากแท่งของ TF นั้นเอง
 // + สัญญาณล่าสุดต่อ TF (จาก /api/signals + /api/ml/signals เดิม — ไม่เพิ่ม endpoint)
 // หน้าเว็บโหลดเฉพาะตอน pane เปิด + throttle 25 วิ (กันยิง 6 TF ทุก 5 วิ = ลดโหลด VPS)
 
@@ -19,18 +22,32 @@ const _lastOf = (arr) => {
 };
 
 function _trendOf(bars) {
-  // แนวโน้ม: ราคาเทียบ EMA50 + ความชัน EMA50 (~12 แท่งหลัง) — 3 สถานะแบบ demo
-  if (!bars || bars.length < 60) return 'side';
-  const last = bars[bars.length - 1];
-  const e50 = _emaArr(bars, 50).map((d) => (d && d.value != null ? d.value : null));
-  const e = _lastOf(e50);
-  const ePrev = e50.length > 12 ? e50[e50.length - 12] : null;
-  if (e == null) return 'side';
-  const up = last.close > e;
-  const slope = ePrev != null ? e - ePrev : 0;
-  if (up && slope > 0) return 'up';
-  if (!up && slope < 0) return 'dn';
-  return 'side';
+  // เทรน: EMA100 เทียบ EMA200 ของ TF นั้นเอง (ตาม spec เจ้าของระบบ)
+  // EMA100 > EMA200 = ขาขึ้น | EMA100 < EMA200 = ขาลง
+  // dead-zone: แยกกัน < 0.1% ของราคา = ไซด์เวย์ (กันป้ายสลับ ๆ ช่วง EMAs แนบกัน/ตลาดออกข้าง)
+  if (!bars || bars.length < 200) return 'side';
+  const e100 = _emaArr(bars, 100).map((d) => (d && d.value != null ? d.value : null));
+  const e200 = _emaArr(bars, 200).map((d) => (d && d.value != null ? d.value : null));
+  const a = _lastOf(e100);
+  const b = _lastOf(e200);
+  const price = bars[bars.length - 1].close;
+  if (a == null || b == null || !price) return 'side';
+  const sep = ((a - b) / price) * 100;
+  if (Math.abs(sep) < 0.1) return 'side';
+  return sep > 0 ? 'up' : 'dn';
+}
+
+function _bodyOf(bars) {
+  // แท่งล่าสุดที่ "ปิดแล้ว" (แถวสุดท้ายของ API คือแท่งที่กำลังก่อตัว → ตัดออก)
+  // คืน body size + ทิศ + ใหญ่ไหม (เทียบค่าเฉลี่ย body 20 แท่งก่อนหน้า ×1.5)
+  if (!bars || bars.length < 2) return null;
+  const last = bars[bars.length - 2];
+  const body = Math.abs(last.close - last.open);
+  const dir = last.close >= last.open ? 'call' : 'put';
+  const bodies = bars.slice(-21, -1).map((b) => Math.abs(b.close - b.open));
+  const avg = bodies.length ? bodies.reduce((s, v) => s + v, 0) / bodies.length : null;
+  const big = avg != null && avg > 0 && body >= avg * 1.5;
+  return { body, dir, big };
 }
 
 function _trendBadge(t) {
@@ -62,18 +79,28 @@ async function refreshMtfTab() {
   } catch (e) { /* ตารางยังแสดงได้แม้ล่าสุดล่ม */ }
 
   const candleSets = await Promise.all(
-    TFS.map((tf) => fetchJSON(`/api/candles?tf=${tf}&count=200`).catch(() => [])),
+    TFS.map((tf) => fetchJSON(`/api/candles?tf=${tf}&count=400&symbol=frxXAUUSD`).catch(() => [])),
   );
 
   const rows = TFS.map((tf, i) => {
-    const bars = candleSets[i] || [];
+    // API ส่ง candle เป็น key o/h/l/c — แปลงเป็น open/high/low/close ก่อนคำนวณ
+    const bars = (candleSets[i] || [])
+      .map((b) => ({
+        ...b,
+        open: b.o != null ? b.o : b.open,
+        high: b.h != null ? b.h : b.high,
+        low: b.l != null ? b.l : b.low,
+        close: b.c != null ? b.c : b.close,
+      }))
+      .filter((b) => b.close != null && b.high != null && b.low != null);
     const closes = bars.map((b) => b.close);
     const rsiV = bars.length >= 16 ? _lastOf(rsi(closes, 14)) : null;
     const adxA = bars.length >= 28 ? adx(bars.map((b) => b.high), bars.map((b) => b.low), closes, 14) : null;
     const adxV = adxA ? _lastOf(adxA.adx || []) : null;
     const trend = _trendOf(bars);
+    const body = _bodyOf(bars);
     const price = bars.length ? bars[bars.length - 1].close : null;
-    return { tf, trend, rsiV, adxV, price, sig: sigByTf[TF_KEY[tf]] || null };
+    return { tf, trend, rsiV, adxV, body, price, sig: sigByTf[TF_KEY[tf]] || null };
   });
 
   // ตาราง
@@ -84,6 +111,9 @@ async function refreshMtfTab() {
       const rsiCls = r.rsiV == null ? 'muted' : (r.rsiV >= 70 ? 'bear' : (r.rsiV <= 30 ? 'bull' : 'muted'));
       const adxTxt = r.adxV != null ? r.adxV.toFixed(1) : '–';
       const adxStrong = r.adxV != null && r.adxV >= 25;
+      const bodyTxt = r.body
+        ? `<span class="dir-badge ${r.body.dir}">${r.body.dir === 'call' ? '▲' : '▼'} ${r.body.body.toFixed(2)}</span>${r.body.big ? ' <span class="tt-chip">ใหญ่</span>' : ''}`
+        : '<span class="dl-muted">–</span>';
       const sig = r.sig
         ? `<span class="${r.sig.dir === 'CALL' || r.sig.dir === 'BUY' ? 'dir-badge call' : 'dir-badge put'}">${r.sig.dir === 'CALL' || r.sig.dir === 'BUY' ? '▲' : '▼'} ${r.sig.dir}</span>
            <span class="tt-chip">${r.sig.kind}</span>`
@@ -91,6 +121,7 @@ async function refreshMtfTab() {
       return `<tr>
         <td><span class="mdl-key">${r.tf}</span></td>
         <td>${_trendBadge(r.trend)}</td>
+        <td>${bodyTxt}</td>
         <td class="mono" style="color:var(--${rsiCls})">${rsiTxt}</td>
         <td class="mono" style="color:var(--${adxStrong ? 'accent' : 'muted'})">${adxTxt}${adxStrong ? ' · เทรนด์ชัด' : ''}</td>
         <td>${sig}</td>
@@ -106,7 +137,7 @@ async function refreshMtfTab() {
     const cnt = { up: 0, dn: 0, side: 0 };
     rows.forEach((r) => cnt[r.trend]++);
     const price = rows.length && rows[0].price != null ? rows[0].price : null;
-    const label = cnt.dn >= 4 ? 'ขาลงเด่นในกรอบสั้น' : (cnt.up >= 4 ? 'ขาขึ้นเด่นในกรอบสั้น' : 'ภาพรวมผสม');
+    const label = cnt.dn >= 4 ? 'ขาลงเด่นหลายไทม์เฟรม' : (cnt.up >= 4 ? 'ขาขึ้นเด่นหลายไทม์เฟรม' : 'ภาพรวมผสม');
     const labelCls = cnt.dn >= 4 ? 'put' : (cnt.up >= 4 ? 'call' : 'wait');
     hero.innerHTML = `
       <div class="mtf-price-row">

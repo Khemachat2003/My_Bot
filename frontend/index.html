@@ -43,12 +43,12 @@
 
     <!-- @include src/features/setup-signals/view.html -->
 
-    <!-- C-13 (demo): ภาพรวมทุกไทม์เฟรม — แนวโน้ม/RSI/ADX คำนวณจริงจาก /api/candles -->
+    <!-- C-13 (demo): ภาพรวมทุกไทม์เฟรม (frxXAUUSD) — เทรน EMA100/EMA200 + แท่งล่าสุด + RSI/ADX จาก /api/candles -->
     <div class="subtab-pane" id="pane-mtf" data-pane="mtf" style="display:none;">
       <div class="mtf-hero" id="mtfHero"></div>
       <div class="tbl-wrap" style="max-height:340px;overflow-y:auto;">
         <table id="mtfTable">
-          <thead><tr><th>TF</th><th>แนวโน้ม</th><th>RSI (14)</th><th>ADX (14)</th><th>ล่าสุด</th></tr></thead>
+          <thead><tr><th>TF</th><th>เทรน (EMA100 vs EMA200)</th><th>แท่งล่าสุด (body)</th><th>RSI (14)</th><th>ADX (14)</th><th>ล่าสุด</th></tr></thead>
           <tbody></tbody>
         </table>
         <div id="mtfEmpty" class="empty" style="display:none;">กำลังโหลดข้อมูลไทม์เฟรม…</div>
@@ -57,7 +57,7 @@
         <h3><span class="ph"></span>สัญญาณล่าสุด (ทุกระบบ)</h3>
         <div id="mtfRecent" style="max-height:300px;overflow-y:auto;"></div>
       </div>
-      <div class="guide-note">แนวโน้ม = ราคาเทียบ EMA50 + ความชัน · ADX ≥ 25 = เทรนด์ชัด · ล่าสุด = สัญญาณล่าสุดของ TF นั้นจากทั้งสองระบบ</div>
+      <div class="guide-note">ทองคำ XAUUSD · เทรน = EMA100 เทียบ EMA200 ของ TF นั้น (แยกกัน &lt; 0.1% = ไซด์เวย์) · แท่งล่าสุด = body แท่งปิดล่าสุด (ใหญ่ ≥ 1.5× ค่าเฉลี่ย 20 แท่ง) · ADX ≥ 25 = เทรนด์ชัด</div>
     </div>
 
   </section>
