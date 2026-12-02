@@ -472,3 +472,58 @@ def test_direction_override_aligns_v2_gate_with_recorded_trade(monkeypatch):
     res2 = score_setup(df, timeframe="TICK", symbol="frxXAUUSD", h1_trend="UP")
     assert res2.direction == "PUT"  # ไม่ override → ทิศ EMA เดิม
     assert any("h1_trend" in r for r in res2.conditions_log["_v2_gate"]["reasons"])
+
+
+# ── c10_mtf ฟื้นจาก seed H1 (แก้ c10 ตาย 0/18,000 เคส) ────────────────────────
+def h1_seed_series(direction="up", hours=1000, start="2026-11-01"):
+    """seed H1 closes เลียนแบบ SetupFeedEngine._h1_closes (ชั่วโมงปิดแล้วเท่านั้น)"""
+    if direction == "up":
+        closes = [2400.0 + 0.5 * i for i in range(hours)]
+    else:
+        closes = [2900.0 - 0.5 * i for i in range(hours)]
+    idx = pd.date_range(start, periods=hours, freq="1h", tz="UTC")
+    return pd.Series(closes, index=idx)
+
+
+def rising_m1_df(bars=300):
+    """buffer M1 ขาขึ้น — M1 ตรงทิศ CALL แต่ M15/M30 ข้อมูลไม่พอ (<200 แท่ง)"""
+    closes = [2400.0 + 0.2 * i for i in range(bars)]
+    return mk_df(closes)
+
+
+def test_cond10_mtf_h1_seed_revives_h1_h4():
+    """ส่ง h1_closes seed → H1/H4 ต้องคำนวณได้ (ไม่ใช่ 'ข้อมูลไม่พอ') และผ่านเมื่อ
+    M1+H1+H4 ตรงทิศ (3/5) ส่วนเรียกแบบเดิม (ไม่มี seed) ต้องไม่พอเหมือนเดิม"""
+    from backend.setup_scorer import _cond10_mtf_trend
+
+    df = rising_m1_df()
+    h1 = h1_seed_series("up")
+    res = _cond10_mtf_trend(df, "CALL", h1_closes=h1)
+    assert res["pass"] is True
+    assert "H1: ✅" in res["note"]
+    assert "H4: ✅" in res["note"]
+    assert "M15: ข้อมูลไม่พอ" in res["note"]  # รายงานตามจริง ไม่ปลอม
+
+    legacy = _cond10_mtf_trend(df, "CALL")  # ไม่มี seed → H1/H4 ไม่พอเหมือนเดิม
+    assert legacy["pass"] is False
+    assert "H1: ข้อมูลไม่พอ" in legacy["note"]
+
+
+def test_cond10_mtf_h1_seed_against_direction_fails():
+    """seed ขาลง + ทิศ CALL → H1/H4 ✗ → ผ่านไม่ได้ (1/5)"""
+    from backend.setup_scorer import _cond10_mtf_trend
+
+    res = _cond10_mtf_trend(rising_m1_df(), "CALL", h1_closes=h1_seed_series("down"))
+    assert res["pass"] is False
+    assert "H1: ❌" in res["note"]
+
+
+def test_score_setup_passes_h1_closes_to_c10(monkeypatch):
+    """integration: score_setup(..., h1_closes=...) ต้องส่ง seed ถึง c10 จริง"""
+    monkeypatch.setattr(scorer_mod, "load_config", lambda: {})
+    df = rising_m1_df(400)
+    res = score_setup(df, timeframe="M5", symbol="frxXAUUSD", h1_closes=h1_seed_series("up"))
+    c10 = res.conditions_log["c10_mtf"]
+    assert res.direction == "CALL"  # buffer ขาขึ้น → EMA เรียงขึ้น
+    assert c10["pass"] is True
+    assert "H1: ✅" in c10["note"]

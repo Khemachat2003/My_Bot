@@ -350,6 +350,7 @@ class SetupFeedEngine:
                 symbol=self.symbol,
                 h1_trend=self._h1_trend,
                 direction_override=direction,
+                h1_closes=self._h1_closes,
             )
             # RESEARCH MODE: เก็บข้อมูลลง tick_touch_log — ไม่ส่งสัญญาณจริง
             # ไม่ลง setup_signals/trade_journal ไม่เข้า CFD
@@ -561,6 +562,7 @@ class SetupFeedEngine:
                     target_hold_minutes=hold_min,
                     symbol=self.symbol,
                     h1_trend=self._h1_trend,
+                    h1_closes=self._h1_closes,
                 )
                 setup_db.insert_setup_score(now.isoformat(), result, symbol=self.symbol)
             except Exception:

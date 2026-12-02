@@ -504,35 +504,56 @@ def _cond9_bb_width(bb_width: pd.Series) -> dict:
     return {"pass": False, "note": f"BB ทรงตัว ({cur_w:.2f}% = avg {avg_w:.2f}%)"}
 
 
-def _cond10_mtf_trend(df: pd.DataFrame, direction: str) -> dict:
+def _cond10_mtf_trend(df: pd.DataFrame, direction: str, h1_closes: pd.Series | None = None) -> dict:
     """Multi-timeframe trend: M1, M15, M30, H1, H4
     ตรวจ EMA50 > EMA100 > EMA200 (หรือกลับกัน) + ราคา vs EMA200
-    ต้อง ≥ 3/5 TFs ตรงทิศ"""
+    ต้อง ≥ 3/5 TFs ตรงทิศ
+
+    แก้ 2026-12-02 (c10 ตาย 0/18,000 เคส): เดิม resample ทุก TF จาก buffer M1
+    (~58 ชม.) ทำให้ M30/H1/H4 ไม่พอคำนวณ EMA200 เสมอ → H1 ตอนนี้ใช้ h1_closes
+    (seed 1,000 ชม. จาก Deriv + เติมจาก M1 ทุก poll — ใช้แค่ชั่วโมงที่ปิดแล้ว
+    ไม่ lookahead) และ H4 resample ต่อจาก h1_closes ส่วน M30 ยังรายงาน
+    "ข้อมูลไม่พอ" ตามจริง (buffer M1 < 100 ชม. ที่ M30-EMA200 ต้องการ)
+    """
     close = df["close"]
-    tf_configs = [
-        ("M1", 1),
-        ("M15", 15),
-        ("M30", 30),
-        ("H1", 60),
-        ("H4", 240),
-    ]
+
+    def _series_from(minutes: int) -> pd.Series:
+        return close.resample(f"{minutes}min", closed="left", label="left").last().dropna()
+
+    if h1_closes is not None and len(h1_closes) > 0:
+        h1 = pd.Series(h1_closes).dropna()
+        h4 = h1.resample("4h", closed="left", label="left").last().dropna()
+        tf_series = {
+            "M1": _series_from(1),
+            "M15": _series_from(15),
+            "M30": _series_from(30),
+            "H1": h1,
+            "H4": h4,
+        }
+        source = "H1/H4 จาก seed 1,000 ชม."
+    else:
+        tf_series = {
+            "M1": _series_from(1),
+            "M15": _series_from(15),
+            "M30": _series_from(30),
+            "H1": _series_from(60),
+            "H4": _series_from(240),
+        }
+        source = "H1/H4 จาก buffer M1 (ไม่มี seed)"
 
     aligned_count = 0
     tf_results = []
 
-    for tf_name, tf_minutes in tf_configs:
+    for tf_name, series in tf_series.items():
         try:
-            resampled = (
-                close.resample(f"{tf_minutes}min", closed="left", label="left").last().dropna()
-            )
-            if len(resampled) < 200:
+            if len(series) < 200:
                 tf_results.append(f"{tf_name}: ข้อมูลไม่พอ")
                 continue
 
-            e50 = float(resampled.ewm(span=50, adjust=False).mean().iloc[-1])
-            e100 = float(resampled.ewm(span=100, adjust=False).mean().iloc[-1])
-            e200 = float(resampled.ewm(span=200, adjust=False).mean().iloc[-1])
-            p = float(resampled.iloc[-1])
+            e50 = float(series.ewm(span=50, adjust=False).mean().iloc[-1])
+            e100 = float(series.ewm(span=100, adjust=False).mean().iloc[-1])
+            e200 = float(series.ewm(span=200, adjust=False).mean().iloc[-1])
+            p = float(series.iloc[-1])
 
             if direction == "CALL":
                 aligned = (e50 > e100 > e200) and (p > e200)
@@ -548,7 +569,10 @@ def _cond10_mtf_trend(df: pd.DataFrame, direction: str) -> dict:
             tf_results.append(f"{tf_name}: error")
 
     passed = aligned_count >= 3
-    return {"pass": passed, "note": f"MTF {aligned_count}/5 TFs ตรงทิศ ({', '.join(tf_results)})"}
+    return {
+        "pass": passed,
+        "note": f"MTF {aligned_count}/5 TFs ตรงทิศ ({', '.join(tf_results)}) · {source}",
+    }
 
 
 def _cond11_ema_slope(
@@ -739,6 +763,7 @@ def score_setup(
     symbol: str = "",
     h1_trend: str | None = None,
     direction_override: str | None = None,
+    h1_closes: pd.Series | None = None,
 ) -> SetupResult:
     cfg = load_config() or {}
     max_score = 11
@@ -887,7 +912,7 @@ def score_setup(
     cond["c7_fractal_trend"] = _cond7_fractal_trend(structure, direction)
     cond["c8_grip"] = _cond8_grip(e200, cfg, symbol)
     cond["c9_bb_width"] = _cond9_bb_width(bb_width)
-    cond["c10_mtf"] = _cond10_mtf_trend(df, direction)
+    cond["c10_mtf"] = _cond10_mtf_trend(df, direction, h1_closes=h1_closes)
     cond["c11_ema_slope"] = _cond11_ema_slope(ema50, ema100, ema200)
 
     passed_count = sum(1 for c in cond.values() if c["pass"])
