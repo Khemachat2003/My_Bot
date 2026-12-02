@@ -738,6 +738,7 @@ def score_setup(
     target_hold_minutes: int = 30,
     symbol: str = "",
     h1_trend: str | None = None,
+    direction_override: str | None = None,
 ) -> SetupResult:
     cfg = load_config() or {}
     max_score = 11
@@ -795,7 +796,14 @@ def score_setup(
     trend_align_up = e50 > e100 > e200
     trend_align_down = e50 < e100 < e200
 
-    if trend_align_up:
+    if direction_override in ("CALL", "PUT"):
+        # research path (tick_touch): บังคับทิศตาม classify_ema200_touch (ฝั่งที่แท่งปิด)
+        # → c1-c11 + เกต v2 ตัดสิน "ไม้เดียวกับทิศที่บันทึกผล WIN/LOSE"
+        #   (แก้ทิศกลับไม้: ก่อนหน้าเกตใช้ทิศจากการเรียง EMA ซึ่งขัด classify ~51%
+        #    ทำให้สถิติ shadow ใน tick_touch_log วัดเกตแบบกลับไม้)
+        direction = direction_override
+        bias = "EMA200_BOUNCE_UP" if direction == "CALL" else "EMA200_BOUNCE_DOWN"
+    elif trend_align_up:
         direction, bias = "CALL", "BULLISH_TREND"
     elif trend_align_down:
         direction, bias = "PUT", "BEARISH_TREND"

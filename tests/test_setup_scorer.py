@@ -419,3 +419,56 @@ def test_cond9_bb_width_expansion_only():
     assert _cond9_bb_width(squeezing)["pass"] is False
     assert "บีบ" in _cond9_bb_width(squeezing)["note"]  # ยังบันทึกสภาวะจริง
     assert _cond9_bb_width(flat)["pass"] is False
+
+
+# ── direction_override (research path) — แก้ทิศกลับไม้ ~51% ใน tick_touch_log ──
+# ก่อนหน้า: เกต v2 + c1-c11 ตัดสินทิศจากการเรียง EMA ของ score_setup แต่ผล WIN/LOSE
+# บันทึกตามทิศ classify (ฝั่งที่แท่งปิด) → สถิติ shadow วัดเกตแบบกลับไม้
+def downtrend_touch_call_df():
+    """ขาลงชัด (e50<e100<e200 = PUT) + แท่งสุดท้าย wick แตะ EMA200 ปิดเหนือเส้น
+    → classify=CALL แต่การเรียง EMA=PUT — เคสที่เจอใน production ~51% ของ sample"""
+    closes = [2500.0 - 0.4 * i for i in range(300)]
+    df = mk_df(closes)
+    e200 = float(ema(df["close"], 200).iloc[-1])
+    # เปิดเหนือเส้น wick ลงแตะ ปิดกลับเหนือเส้น = WICK_BOUNCE CALL
+    df.iloc[-1, df.columns.get_loc("open")] = e200 + 0.3
+    df.iloc[-1, df.columns.get_loc("high")] = e200 + 0.6
+    df.iloc[-1, df.columns.get_loc("low")] = e200 - 0.5
+    df.iloc[-1, df.columns.get_loc("close")] = e200 + 0.4
+    return df
+
+
+def test_direction_override_forces_classify_direction(monkeypatch):
+    """research path (tick_touch): ส่งทิศจาก classify เข้ามา → ทิศผลลัพธ์ต้องตรงกับ
+    ทิศที่ระบบบันทึกผล WIN/LOSE ไม่ใช่ทิศจากการเรียง EMA"""
+    monkeypatch.setattr(scorer_mod, "load_config", lambda: {})
+    df = downtrend_touch_call_df()
+    # behavior เดิม (ไม่ override): ทิศจากการเรียง EMA = PUT แม้แท่งเด้งขึ้น CALL
+    legacy = score_setup(df, timeframe="TICK", symbol="frxXAUUSD")
+    assert legacy.direction == "PUT"
+    # มี override: ทิศตรง classify = CALL
+    res = score_setup(df, timeframe="TICK", symbol="frxXAUUSD", direction_override="CALL")
+    assert res.direction == "CALL"
+    assert res.bias == "EMA200_BOUNCE_UP"
+    assert res.importance == 1
+    assert res.tier == "FIRE"
+
+
+def test_direction_override_aligns_v2_gate_with_recorded_trade(monkeypatch):
+    """CALL bounce + h1_trend UP → เกตต้องตัดสิน CALL↔UP (ไม่ติดเหตุ h1_trend)
+    ส่วนทิศเดิม PUT จะโดนเกตติดเหตุ h1 — ยืนยันว่า override เปลี่ยนผลเกตจริง"""
+    monkeypatch.setattr(
+        scorer_mod, "load_config", lambda: v2_cfg(enabled=True, shadow=True, min_adx=0)
+    )
+    df = downtrend_touch_call_df()
+    res = score_setup(
+        df, timeframe="TICK", symbol="frxXAUUSD", h1_trend="UP", direction_override="CALL"
+    )
+    assert res.direction == "CALL"
+    gate = res.conditions_log["_v2_gate"]
+    assert not any("h1_trend" in r for r in gate["reasons"])  # CALL↔UP ตรงกันแล้ว
+    assert res.conditions_log["_h1_trend"] == "UP"
+
+    res2 = score_setup(df, timeframe="TICK", symbol="frxXAUUSD", h1_trend="UP")
+    assert res2.direction == "PUT"  # ไม่ override → ทิศ EMA เดิม
+    assert any("h1_trend" in r for r in res2.conditions_log["_v2_gate"]["reasons"])

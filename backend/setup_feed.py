@@ -349,6 +349,7 @@ class SetupFeedEngine:
                 target_hold_minutes=hold_min,
                 symbol=self.symbol,
                 h1_trend=self._h1_trend,
+                direction_override=direction,
             )
             # RESEARCH MODE: เก็บข้อมูลลง tick_touch_log — ไม่ส่งสัญญาณจริง
             # ไม่ลง setup_signals/trade_journal ไม่เข้า CFD
