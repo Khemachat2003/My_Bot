@@ -79,6 +79,9 @@ if DEFAULT_INTERVAL_HOURS:
     except Exception:
         pass
 MIN_NEW_SIGNALS = 5  # มีสัญญาณจริงใหม่ (resolved) ≥ นี้จึงเริ่มเทรน
+# อายุสูงสุดของ CSV cache ก่อนเทรน — เก่าเกินนี้ให้ refresh จาก Deriv ก่อน (ปิดช่อง
+# "CSV cache ค้างเป็นเดือน → โมเดลเทรนบนข้อมูลเก่า" เคสจริง VPS: โมเดลค้าง 117 วัน)
+CSV_MAX_AGE_HOURS = float(os.getenv("AUTO_RETRAIN_CSV_MAX_AGE_HOURS", "24"))
 
 # ── Setup-context features (Hybrid): ML เรียนรู้บริบทเดียวกับ Rule-Based ──
 # (SETUP_FEATURE_COLUMNS / flatten_setup_dict import จาก setup_features.py)
@@ -429,6 +432,49 @@ def _walkforward_with_real(
     return {"summary": summary}
 
 
+def _refresh_stale_csv() -> bool:
+    """refresh CSV cache ของ TRAIN_SYMBOL ถ้าไม่มีไฟล์เลย หรือใหม่สุดเก่าเกิน CSV_MAX_AGE_HOURS
+
+    ใช้ backfill ของระบบหลัก (เดียวกับที่ใช้ตอนเทรนเข้า VPS) — เขียนทับ
+    data/deriv_{TRAIN_SYMBOL}_60s.csv แล้วรวมของเก่าให้เอง
+    network พัง = log แล้วใช้ของเดิมต่อ (ไม่ทำให้รอบเทรนตาย) — คืน True เมื่อได้ refresh"""
+    data_dir = ROOT / "data"
+    candidates = [
+        data_dir / f"deriv_{TRAIN_SYMBOL}_60s.csv",
+        data_dir / f"deriv_{TRAIN_SYMBOL}_60s_60d.csv",
+        data_dir / f"deriv_{TRAIN_SYMBOL}_60s_90d.csv",
+        data_dir / f"deriv_{TRAIN_SYMBOL}_300s.csv",
+    ]
+    newest = 0.0
+    for p in candidates:
+        try:
+            if p.exists():
+                newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            continue
+
+    if newest > 0 and (time.time() - newest) < CSV_MAX_AGE_HOURS * 3600:
+        return False  # ข้อมูลยังสดอยู่ — ไม่ต้อง refresh
+
+    if newest > 0:
+        age_h = (time.time() - newest) / 3600
+        print(
+            f"  [auto_retrain] CSV cache เก่า {age_h:.1f} ชม. (เกิน {CSV_MAX_AGE_HOURS:g})"
+            " → refresh จาก Deriv ก่อนเทรน"
+        )
+    else:
+        print("  [auto_retrain] ไม่มี CSV cache → ดึงจาก Deriv ก่อนเทรน")
+
+    try:
+        from backend.data_feed.backfill import backfill
+
+        backfill(symbol=TRAIN_SYMBOL, granularity=60, days=14)
+        return True
+    except Exception as e:
+        print(f"  [auto_retrain] ⚠️ refresh CSV ไม่สำเร็จ ({e}) — ใช้ข้อมูลเดิมเทรนต่อ")
+        return False
+
+
 def run_auto_retrain(min_new_signals: int = 5) -> dict:
     """ตรวจเงื่อนไข → เทรนใหม่ → เทียบกับโมเดล production → ทับถ้าดีกว่า
     คืน dict สำหรับ supervisor/log"""
@@ -451,6 +497,7 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
             "msg": msg,
         }
 
+    _refresh_stale_csv()
     df_tf = _load_price_data()
     if len(df_tf) < 200:
         msg = "  ⏸️ ข้อมูลราคา M5 ในเครื่องไม่พอ (น้อยกว่า 200 แท่ง) — ข้ามเทรน"
