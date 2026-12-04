@@ -18,6 +18,7 @@ deriv_*_60s_90d.csv
 deriv_*_300s_90d.csv
 deriv_*_60s.csv
 deriv_*_300s.csv
+/*.csv
 
 # ── โมเดล — เก็บเฉพาะที่ระบบใช้จริง (m1/m5/v2) ตัวเก่า/ไม่ใช้ไม่เก็บ ──────
 backend/ml_forecaster/model.joblib
@@ -61,3 +62,8 @@ WORKLOG.md
 
 # ── git repo ที่ clone ซ้อนในโปรเจกต์ (กัน commit ผิด) ─────────────────
 My_Bot/
+
+# ── สถานะเครื่องมือ dev บนเครื่องนี้ (สร้างเอง ไม่ใช่ของระบบเทรด) ───────
+.kilo/
+.conda/
+environment.yml
