@@ -52,5 +52,35 @@ docker compose logs --tail 50 setup_feed   # ตัว feed ผิดพลา�
 
 ## Backup
 
-- `backend/backup.py` รันอัตโนมัติใน run_live → ไฟล์ที่ `backups/`
-- Restore: หยุด supervisor → แทน `data/bot.db` ด้วยไฟล์ backup → เริ่มใหม่
+- `backend/backup.py` รันอัตโนมัติใน run_live → **2 ชั้น** (แก้ปัญหา Telegram 413 ไฟล์ >50MB):
+  - **ชั้น 1 core export** → ส่งเข้า Telegram ทุก `BACKUP_INTERVAL_HOURS` ชม. — DB สำเนาตัดตาราง
+    ที่สร้างใหม่ได้ (`prices`/`ticks`/`setup_scores`) เหลือตารางแก่ครบ (สัญญาณ/journal/settings/macro/
+    **tick_touch_log งานวิจัย V2**/registry) — ไฟล์เล็ก ส่งสำเร็จแน่นอน
+  - **ชั้น 2 full zip** (DB+โมเดล+CSV) → เก็บ local หมุน `BACKUP_KEEP_LOCAL` ไฟล์ ที่ `data/backups/` (ไม่ส่ง Telegram)
+- Restore core: หยุด supervisor → แทน `data/bot.db` ด้วย `core.db` ใน zip → เริ่มใหม่
+  (ตาราง prices/ticks/setup_scores จะงอกใหม่เองจาก Deriv feed)
+- Restore full zip: หยุด supervisor → แทน `data/bot.db` + models/ + data/ ตามโครงใน zip → เริ่มใหม่
+
+## การดูแลขนาด DB (สำคัญกับ VPS ดิสก์ 23GB)
+
+- **วัดก่อนเสมอ**: `python -m scripts.diagnostics.db_sizes` (read-only, มี `--db` สำหรับชี้ไฟล์อื่น)
+  บน VPS: `docker exec -i xauusd-bot python -m scripts.diagnostics.db_sizes`
+- **อัตโนมัติอยู่แล้ว** (ในวงจร backup): `PRAGMA wal_checkpoint(TRUNCATE)` ทุกรอบ — คืนพื้นที่ไฟล์ `-wal`
+  + `VACUUM` สัปดาห์ละครั้ง (วันเสาร์ UTC; DB busy จะข้ามไปรอบถัดไปเอง)
+- **นโยบาย prune (ตัดสินหลังวัดเท่านั้น)**:
+  - `prices` (cap 50,000 แถว/symbol) และ `ticks` (cap 10,000) — มีกลไกตัดเองอยู่แล้ว (`backend/db/prices.py`) ไม่ต้องแตะ
+  - `setup_scores` — score log ต่อ poll โตเร็วสุด; ตัดได้เป็นระยะ (`DELETE` เก่าเกิน 7-30 วัน + `VACUUM`)
+    เมื่อไม่ได้ใช้วิเคราะห์ย้อนหลัง (เคยตัดบน VPS 2026-10-31: 498,970 → 41,436 แถว, DB 1.85GB → 223MB)
+  - `tick_touch_log` — **ห้าม prune ระหว่าง V2 shadow วัดผล** (เป็นชุดข้อมูลตัดสินเกต);
+    เมื่อ V2 ตัดสินแล้ว จึงพิจารณาเก็บเฉพาะ resolved ล่าสุด 6-12 เดือน
+- ปัจจุบัน `bot.db` ไม่มี WAL/SHM ค้างและตารางทุกตัวมี cap/prune แล้ว — ถ้าไฟล์กลับมาโตผิดปกติ
+  ให้เริ่มจาก `db_sizes` → ดูว่าตารางไหนวิ่งหนี cap ก่อนเสมอ
+
+## Watchdog (แจ้งเตือนเมื่อระบบหยุดหายใจ — ไม่ใช่แจ้งเมื่อมีสัญญาณ)
+
+- `backend/watchdog.py` รันเป็น thread ใน run_live เช็คทุก 5 นาที:
+  ① `ml_latest` / `setup_scores` เหลือง (ไม่มีข้อมูลใหม่เกิน `WATCHDOG_STALE_MIN` นาที **ตอนตลาดเปิด**)
+  ② supervisor ยอมแพ้ตาม process (restart เกิน MAX_RESTART ใน run_live)
+  ③ backup core export ไม่ได้ส่งสำเร็จเกิน 1.5 × ช่วง backup
+- ทุกกรณีแจ้ง Telegram จำกัด 1 ครั้ง/ชม./ประเด็น — ตลาดปิด (เสาร์-อาทิตย์/21:00-22:00 UTC) ไม่เตือนเรื่องเหลือง
+- ปิดได้: `WATCHDOG_ENABLED=false` ใน .env
