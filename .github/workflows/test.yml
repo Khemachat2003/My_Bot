@@ -1,0 +1,34 @@
+# ── CI: รันเทสต์ + lint ทุก push/PR (แยกจาก deploy.yml ที่ทำงานเฉพาะ push tag v*) ──
+# ก่อนหน้านี้ไม่มีอะไรตรวจ branch เลย — merge/deploy พึ่งพา "ผู้ใช้รัน pytest เอง"
+name: Test
+
+on:
+  push:
+    branches: ["**"] # ทุก branch (ไม่รวม push tag ซึ่งเป็นเรื่องของ deploy.yml)
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # ตรงกับ image ผลิต (Dockerfile python:3.11-slim)
+          cache: pip
+
+      - name: ติดตั้ง dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      # ⚠️ ruff เป็น non-blocking (continue-on-error) ชั่วคราว: โค้ดเดิมมี lint ค้าง
+      # ~137 จุดซึ่งส่วนใหญ่อยู่ในไฟล์ logic เทรดที่ห้ามแตะโดยไม่ขออนุมัติ (กฎข้อ 1)
+      # — รายงานผลไว้ให้เห็นใน log ก่อน จะเปิด blocking เมื่อเก็บ lint ครบ
+      - name: Ruff lint (non-blocking)
+        continue-on-error: true
+        run: ruff check backend
+
+      - name: Pytest (blocking)
+        run: python -m pytest -q
