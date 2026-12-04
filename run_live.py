@@ -77,6 +77,11 @@ _job = None
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SHUTDOWN_FILE = DATA_DIR / ".stop_live"
 
+# supervisor ยอมแพ้ process ไหน (restart เกิน MAX_RESTART) → ส่งต่อให้ watchdog แจ้ง Telegram
+# (เดิมแค่ print ใน console ที่ไม่มีใครดู → เคยหายเงียบ ๆ หลายวัน — ดู WORKLOG)
+GAVE_UP = threading.Event()
+GAVE_UP_NAMES: list[str] = []
+
 
 def _enable_job_kill_on_close():
     """Windows: สร้าง Job Object ที่ kill ทุก process ใน group เมื่อตัวล่าดูแลตาย
@@ -238,6 +243,23 @@ def _start_backup_thread(stop_event):
         return None
 
 
+def _start_watchdog_thread(stop_event):
+    """เปิด thread watchdog เฝ้าระบบหยุดหายใจ (stale/supervisor ยอมแพ้/backup พัง → Telegram)"""
+    try:
+        from backend.watchdog import watchdog_loop
+
+        t = threading.Thread(
+            target=watchdog_loop,
+            args=(stop_event, GAVE_UP, GAVE_UP_NAMES),
+            daemon=True,
+        )
+        t.start()
+        return t
+    except Exception as e:
+        _print("watchdog", f"⚠️ เปิด thread watchdog ไม่สำเร็จ: {e}")
+        return None
+
+
 def main():
     global _stop
     use_api = "--no-api" not in sys.argv
@@ -263,6 +285,7 @@ def main():
 
     stop_event = threading.Event()
     _start_backup_thread(stop_event)
+    _start_watchdog_thread(stop_event)
 
     try:
         while True:
@@ -298,7 +321,10 @@ def _supervise(cfg: dict):
             now = time.time()
             restarts = [t for t in restarts if now - t < RESTART_WINDOW]
             if len(restarts) >= MAX_RESTART:
-                _print(name, f"❌ restarted เกิน {MAX_RESTART} ครั้งใน {RESTART_WINDOW}s — หยุดติดตาม")
+                _print(name, f"❌ restarted เกิน {MAX_RESTART} ครั้งใน {RESTART_WINDOW}s — หยุดติดามตาม")
+                # ส่งต่อให้ watchdog แจ้ง Telegram (ครั้งเดียวต่อ process)
+                GAVE_UP_NAMES.append(name)
+                GAVE_UP.set()
                 return
         _run_one(cfg)
         if _stop:
