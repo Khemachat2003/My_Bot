@@ -82,6 +82,11 @@ MIN_NEW_SIGNALS = 5  # มีสัญญาณจริงใหม่ (resolve
 # อายุสูงสุดของ CSV cache ก่อนเทรน — เก่าเกินนี้ให้ refresh จาก Deriv ก่อน (ปิดช่อง
 # "CSV cache ค้างเป็นเดือน → โมเดลเทรนบนข้อมูลเก่า" เคสจริง VPS: โมเดลค้าง 117 วัน)
 CSV_MAX_AGE_HOURS = float(os.getenv("AUTO_RETRAIN_CSV_MAX_AGE_HOURS", "24"))
+# อายุโมเดลสูงสุด (วัน) — เกินนี้ให้เทรนตามเวลา แม้ยังไม่มีสัญญาณใหม่พอ
+# (ปิดช่อง deadlock: โมเดลยิงน้อย → สัญญาณใหม่ไม่ถึง min_new_signals → ไม่มีวัน retrain
+#  เคสจริง VPS: ค้างรุ่น 30 พ.ย. เพราะยิง ~1 ไม้/สัปดาห์ — log "ยังไม่พอ (3/10)" ทุก 6 ชม.)
+# ตั้ง 0 เพื่อปิด trigger เวลา (กลับไปนับสัญญาณอย่างเดียวเหมือนพฤติกรรมเดิม)
+AUTO_RETRAIN_MAX_AGE_DAYS = float(os.getenv("AUTO_RETRAIN_MAX_AGE_DAYS", "3"))
 
 # ── Setup-context features (Hybrid): ML เรียนรู้บริบทเดียวกับ Rule-Based ──
 # (SETUP_FEATURE_COLUMNS / flatten_setup_dict import จาก setup_features.py)
@@ -727,6 +732,33 @@ def _load_state() -> dict:
     return {"last_id": 0, "last_run": None}
 
 
+def _state_age_days(last_run, now=None) -> float | None:
+    """อายุ (วัน) ตั้งแต่ retrain ล่าสุดจาก state['last_run'] (ISO 8601) —
+    None ถ้าไม่มีค่า/อ่านไม่ได้ (= ระบบใหม่ ยังไม่เคยเทรนผ่าน loop)"""
+    if not last_run:
+        return None
+    try:
+        then = pd.Timestamp(last_run)
+        if then.tzinfo is None:
+            then = then.tz_localize("UTC")
+        ref = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+        return max((ref - then).total_seconds(), 0.0) / 86400.0
+    except Exception:
+        return None
+
+
+def _retrain_due(state: dict, total: int, min_new_signals: int, max_age_days: float, now=None):
+    """(ควรเทรน?, เหตุผล) — trigger 2 ทาง: จำนวนสัญญาณใหม่ ('new_signals') หรือ
+    อายุโมเดลเกินเกณฑ์เวลา ('age') — ตัวไหนมาก่อนใช้ตัวนั้น"""
+    if total >= min_new_signals:
+        return True, "new_signals"
+    if max_age_days > 0:
+        age_days = _state_age_days(state.get("last_run"), now=now)
+        if age_days is None or age_days >= max_age_days:
+            return True, "age"
+    return False, "not_due"
+
+
 def _save_state(state: dict) -> None:
     STATE_FILE.parent.mkdir(exist_ok=True)
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
@@ -735,18 +767,31 @@ def _save_state(state: dict) -> None:
 def run_loop(
     min_new_signals: int = MIN_NEW_SIGNALS, check_interval_sec: int = CHECK_INTERVAL_SEC
 ) -> None:
-    """Worker อัตโนมัติ: ทุก N ชม. ตรวจสัญญาณจริงใหม่ → เทรน → อัปเดตโมเดล
+    """Worker อัตโนมัติ: ทุก N ชม. ตรวจ trigger 2 ทาง — สัญญาณจริงใหม่ ≥ min_new_signals
+    หรือโมเดลอายุเกิน AUTO_RETRAIN_MAX_AGE_DAYS → เทรน → อัปเดตโมเดล
+    (กลไกเทียบเดิม: เทรนแล้วทับ production เฉพาะเมื่อ walk-forward มี conf กำไร)
     คล้ายโครงสร้าง thread ใน supervisor (กัน error ตายแล้ว restart)"""
     print(
         f"=== Auto-Retrain worker เริ่ม (ตรวจทุก {check_interval_sec / 3600:.0f} ชม., "
-        f"สัญญาณใหม่ขั้นต่ำ {min_new_signals} ไม้) ==="
+        f"สัญญาณใหม่ขั้นต่ำ {min_new_signals} ไม้ · เทรนตามเวลาเมื่อโมเดลอายุเกิน "
+        f"{AUTO_RETRAIN_MAX_AGE_DAYS:g} วัน) ==="
     )
     while True:
         try:
             state = _load_state()
             total, m5 = _count_resolved_since(state.get("last_id", 0))
-            print(f"[auto_retrain] ตรวจ: สัญญาณจริงใหม่ {total} ไม้ (M5={m5}) ตั้งแต่ retrain ครั้งล่าสุด")
-            if total >= min_new_signals:
+            age_days = _state_age_days(state.get("last_run"))
+            due, why = _retrain_due(state, total, min_new_signals, AUTO_RETRAIN_MAX_AGE_DAYS)
+            age_txt = "ไม่ทราบ" if age_days is None else f"{age_days:.1f} วัน"
+            print(f"[auto_retrain] ตรวจ: สัญญาณจริงใหม่ {total} ไม้ (M5={m5}) · โมเดลอายุ {age_txt}")
+            if not due:
+                print(f"[auto_retrain] ยังไม่พอ ({total}/{min_new_signals}) — รอรอบถัดไป")
+            else:
+                if why == "age":
+                    print(
+                        f"[auto_retrain] trigger เวลา: โมเดลอายุ {age_txt} "
+                        f"≥ {AUTO_RETRAIN_MAX_AGE_DAYS:g} วัน — เทรนแม้สัญญาณใหม่ไม่พอ"
+                    )
                 res = run_auto_retrain(min_new_signals=0)
                 if res.get("trained"):
                     _save_state(
@@ -755,8 +800,16 @@ def run_loop(
                             "last_run": pd.Timestamp.now(tz="UTC").isoformat(),
                         }
                     )
-            else:
-                print(f"[auto_retrain] ยังไม่พอ ({total}/{min_new_signals}) — รอรอบถัดไป")
+                elif why == "age" and res.get("reason") == "no_profitable_conf":
+                    # เทรนครบแต่ walk-forward ไม่มี conf กำไร (โค้ดเดิมไม่แตะ production) —
+                    # ประทับเวลาไว้กันลอยเทรนซ้ำทุก 6 ชม. (รอบเวลาถัดไป ~3 วันจะลองใหม่เอง)
+                    _save_state(
+                        {
+                            "last_id": state.get("last_id", 0) + total,
+                            "last_run": pd.Timestamp.now(tz="UTC").isoformat(),
+                        }
+                    )
+                    print("[auto_retrain] ไม่มี conf กำไร — เก็บโมเดล production เดิม รอรอบเวลาถัดไป")
         except Exception:
             import traceback
 
