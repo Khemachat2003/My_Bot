@@ -20,16 +20,18 @@ features_v2.py — Phase 3: feature ใหม่เฉพาะ short-horizon (1
 กลับเข้าแท่ง 1 นาที — หมายความว่า ณ เวลา t ใดๆ โมเดลเห็นได้แค่แท่ง HTF
 ที่ "ปิดสนิทแล้ว" เท่านั้น ไม่มีการแอบดูข้อมูลอนาคตของแท่งใหญ่ที่ยังไม่ปิด
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from backend.indicators import ema, rsi, macd, atr, bollinger_bands, stochastic, vwap
-from backend.ml_forecaster.features import build_features, FEATURE_COLUMNS as FEATURE_COLUMNS_V1
-
+from backend.indicators import atr, bollinger_bands, ema, macd, rsi, vwap
+from backend.ml_forecaster.features import FEATURE_COLUMNS as FEATURE_COLUMNS_V1
+from backend.ml_forecaster.features import build_features
 
 # ─── 1. Multi-timeframe context ──────────────────────────────────────────────
+
 
 def _htf_block(df: pd.DataFrame, timeframe: str, prefix: str) -> pd.DataFrame:
     """สร้าง indicator บน timeframe ใหญ่กว่า (เช่น '5min', '15min')
@@ -46,8 +48,8 @@ def _htf_block(df: pd.DataFrame, timeframe: str, prefix: str) -> pd.DataFrame:
     _, _, macd_hist = macd(c)
 
     htf = pd.DataFrame(index=ohlc.index)
-    htf[f"{prefix}_ema_trend"] = np.sign(ema_fast - ema_slow)          # -1/0/1
-    htf[f"{prefix}_ema_dist_pct"] = (ema_fast - ema_slow) / c * 100     # ขนาดของเทรนด์
+    htf[f"{prefix}_ema_trend"] = np.sign(ema_fast - ema_slow)  # -1/0/1
+    htf[f"{prefix}_ema_dist_pct"] = (ema_fast - ema_slow) / c * 100  # ขนาดของเทรนด์
     htf[f"{prefix}_rsi"] = rsi(c, 14)
     htf[f"{prefix}_macd_hist"] = macd_hist
     htf[f"{prefix}_atr_pct"] = atr(ohlc, 14) / c * 100
@@ -62,23 +64,32 @@ def add_multi_timeframe_features(df: pd.DataFrame) -> pd.DataFrame:
             df.reset_index().sort_values("datetime"),
             htf.reset_index().sort_values("datetime"),
             on="datetime",
-            direction="backward",   # กันหลุด look-ahead: เอาแค่แท่ง HTF ที่ปิดแล้ว
+            direction="backward",  # กันหลุด look-ahead: เอาแค่แท่ง HTF ที่ปิดแล้ว
         )
         df = merged.set_index("datetime")
     return df
 
 
 MTF_COLUMNS = [
-    "mtf5_ema_trend", "mtf5_ema_dist_pct", "mtf5_rsi", "mtf5_macd_hist", "mtf5_atr_pct",
-    "mtf15_ema_trend", "mtf15_ema_dist_pct", "mtf15_rsi", "mtf15_macd_hist", "mtf15_atr_pct",
+    "mtf5_ema_trend",
+    "mtf5_ema_dist_pct",
+    "mtf5_rsi",
+    "mtf5_macd_hist",
+    "mtf5_atr_pct",
+    "mtf15_ema_trend",
+    "mtf15_ema_dist_pct",
+    "mtf15_rsi",
+    "mtf15_macd_hist",
+    "mtf15_atr_pct",
 ]
 
 
 # ─── 2. Microstructure / price-action ────────────────────────────────────────
 
+
 def add_microstructure_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
-    o, h, l, c = df["open"], df["high"], df["low"], df["close"]
+    o, h, lo, c = df["open"], df["high"], df["low"], df["close"]
 
     is_up = (c > o).astype(int)
     is_down = (c < o).astype(int)
@@ -103,21 +114,27 @@ def add_microstructure_features(df: pd.DataFrame) -> pd.DataFrame:
     df["rvol_10"] = ret_1.rolling(10).std()
 
     # ขนาด range ทั้งแท่ง (ไม่ใช่แค่ body) และตำแหน่ง close ใน range นั้น
-    df["range_pct"] = (h - l) / o * 100
-    rng = (h - l).replace(0, np.nan)
-    df["close_pos_in_range"] = (c - l) / rng  # 0=ปิดที่ low, 1=ปิดที่ high
+    df["range_pct"] = (h - lo) / o * 100
+    rng = (h - lo).replace(0, np.nan)
+    df["close_pos_in_range"] = (c - lo) / rng  # 0=ปิดที่ low, 1=ปิดที่ high
 
     return df
 
 
 MICROSTRUCTURE_COLUMNS = [
-    "up_streak", "down_streak", "momentum_accel",
-    "rvol_3", "rvol_5", "rvol_10",
-    "range_pct", "close_pos_in_range",
+    "up_streak",
+    "down_streak",
+    "momentum_accel",
+    "rvol_3",
+    "rvol_5",
+    "rvol_10",
+    "range_pct",
+    "close_pos_in_range",
 ]
 
 
 # ─── 3. Session dummies (ละเอียดกว่า hour_sin/cos เดียว) ────────────────────
+
 
 def add_session_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -131,11 +148,15 @@ def add_session_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 SESSION_COLUMNS = [
-    "session_asian", "session_london", "session_ny", "session_london_ny_overlap",
+    "session_asian",
+    "session_london",
+    "session_ny",
+    "session_london_ny_overlap",
 ]
 
 
 # ─── 4. Mean Reversion / Reversal (สำคัญสำหรับ Option 15-30 นาที) ───────────────
+
 
 def add_mean_reversion_features(df: pd.DataFrame) -> pd.DataFrame:
     """Feature กลุ่มกลับตัว (mean reversion) สำหรับเทรด Option ระยะสั้น
@@ -147,7 +168,7 @@ def add_mean_reversion_features(df: pd.DataFrame) -> pd.DataFrame:
     - Momentum divergence proxy: price makes HH/HL but RSI makes LH/LL
     """
     df = df.copy()
-    o, h, l, c, v = df["open"], df["high"], df["low"], df["close"], df["volume"]
+    o, h, lo, c, v = df["open"], df["high"], df["low"], df["close"], df["volume"]
 
     # RSI levels & slope
     rsi_14 = rsi(c, 14)
@@ -164,7 +185,9 @@ def add_mean_reversion_features(df: pd.DataFrame) -> pd.DataFrame:
     df["bb_mid"] = bb_mid
     df["bb_width_pct"] = (bb_up - bb_low) / bb_mid * 100
     df["bb_pos"] = (c - bb_low) / (bb_up - bb_low).replace(0, np.nan)  # 0=lower, 1=upper
-    df["bb_squeeze"] = (df["bb_width_pct"] < df["bb_width_pct"].rolling(20).quantile(0.2)).astype(int)
+    df["bb_squeeze"] = (df["bb_width_pct"] < df["bb_width_pct"].rolling(20).quantile(0.2)).astype(
+        int
+    )
 
     # VWAP distance (mean reversion anchor)
     vwap_series = vwap(df)
@@ -180,26 +203,24 @@ def add_mean_reversion_features(df: pd.DataFrame) -> pd.DataFrame:
     # Candle rejection (wick / body) — pinbar / hammer detection
     body = (c - o).abs()
     upper_wick = h - np.maximum(o, c)
-    lower_wick = np.minimum(o, c) - l
-    rng = (h - l).replace(0, np.nan)
+    lower_wick = np.minimum(o, c) - lo
+    rng = (h - lo).replace(0, np.nan)
     df["upper_wick_ratio"] = upper_wick / rng
     df["lower_wick_ratio"] = lower_wick / rng
     df["body_ratio"] = body / rng
     # Pinbar: long wick one side, small body, close near opposite end
-    df["pinbar_bullish"] = (
-        (lower_wick > body * 2) & (upper_wick < body * 0.5) & (c > o)
-    ).astype(int)
-    df["pinbar_bearish"] = (
-        (upper_wick > body * 2) & (lower_wick < body * 0.5) & (c < o)
-    ).astype(int)
+    df["pinbar_bullish"] = ((lower_wick > body * 2) & (upper_wick < body * 0.5) & (c > o)).astype(
+        int
+    )
+    df["pinbar_bearish"] = ((upper_wick > body * 2) & (lower_wick < body * 0.5) & (c < o)).astype(
+        int
+    )
 
     # Momentum divergence proxy (simplified):
     # price higher high but RSI lower high → bearish divergence
     # price lower low but RSI higher low → bullish divergence
     hh = c.rolling(5).max()
     ll = c.rolling(5).min()
-    rsi_hh = rsi_14.rolling(5).max()
-    rsi_ll = rsi_14.rolling(5).min()
     price_hh = (c == hh).astype(int)
     price_ll = (c == ll).astype(int)
     rsi_lh = (rsi_14.shift(1) > rsi_14).astype(int) & price_hh  # RSI falling at price HH
@@ -211,12 +232,135 @@ def add_mean_reversion_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 MEAN_REVERSION_COLUMNS = [
-    "rsi_14", "rsi_14_slope", "rsi_oversold", "rsi_overbought", "rsi_extreme",
-    "bb_upper", "bb_lower", "bb_mid", "bb_width_pct", "bb_pos", "bb_squeeze",
-    "vwap", "dist_vwap_pct", "dist_vwap_atr",
-    "upper_wick_ratio", "lower_wick_ratio", "body_ratio",
-    "pinbar_bullish", "pinbar_bearish",
-    "div_bearish", "div_bullish",
+    "rsi_14",
+    "rsi_14_slope",
+    "rsi_oversold",
+    "rsi_overbought",
+    "rsi_extreme",
+    "bb_upper",
+    "bb_lower",
+    "bb_mid",
+    "bb_width_pct",
+    "bb_pos",
+    "bb_squeeze",
+    "vwap",
+    "dist_vwap_pct",
+    "dist_vwap_atr",
+    "upper_wick_ratio",
+    "lower_wick_ratio",
+    "body_ratio",
+    "pinbar_bullish",
+    "pinbar_bearish",
+    "div_bearish",
+    "div_bullish",
+]
+
+
+# ─── 5. Market structure: swing / BOS-CHoCH / order block / FVG ─────────────
+# (Phase B — 7 ธ.ค. 2026, ผู้ใช้อนุมัติ) คำนวณจาก OHLC ปิดแล้วล้วน ไม่ต้องมีข้อมูล
+# ใหม่ (คุมกับข้อจำกัดจริง: Deriv ไม่ให้ volume/depth → volume profile / order flow
+# จริงทำไม่ได้) — เหตุผลเชิงหลักฐาน: edge ที่ระบบเราเจอเองเป็น structure ทั้งหมด
+# (WICK_BOUNCE +8.3pp · c10_mtf +19pp · h1_trend +6.8pp ในหน้าต่าง CLEAN 2-7 ธ.ค.)
+# กัน lookahead: swing ต้องผ่านการยืนยัน k แท่งก่อนถึงใช้ได้ (shift ออก) ·
+# order block / FVG มองย้อนหลังจากจุดที่ impulse/gap "เกิดสำเร็จแล้ว" เท่านั้น
+
+SWING_K = 3  # แท่งสองข้างที่ใช้ยืนยัน fractal swing
+IMPULSE_BARS = 3  # impulse = ขยับ >= IMPULSE_ATR_MULT x ATR ภายในแท่งกว่านี้
+IMPULSE_ATR_MULT = 1.5
+FVG_LOOKBACK = 24  # นับ FVG ในกี่แท่งล่าสุด
+
+
+def add_structure_features(df: pd.DataFrame) -> pd.DataFrame:
+    """โครงสร้างราคาแบบ causal ทั้งหมด — ทุกค่าที่ bar t ใช้เฉพาะแท่ง <= t"""
+    df = df.copy()
+    o, h, lo, c = df["open"], df["high"], df["low"], df["close"]
+    a = atr(df, 14).replace(0, np.nan)
+    k = SWING_K
+    win = 2 * k + 1
+
+    # swing high/low แบบ "ยืนยันแล้ว": bar i เป็น fractal เมื่อ h[i] = max(h[i-k..i+k])
+    # ธงนี้ shift มา k แท่ง — ที่ bar t เรารู้เฉพาะ swing ที่พิสูจน์ได้ด้วยข้อมูลถึง t
+    is_swing_h = h == h.rolling(win, center=True, min_periods=win).max()
+    is_swing_l = lo == lo.rolling(win, center=True, min_periods=win).min()
+    conf_h = is_swing_h.shift(k)
+    conf_l = is_swing_l.shift(k)
+
+    swing_h_price = h.where(conf_h).ffill()
+    swing_l_price = lo.where(conf_l).ffill()
+    df["struct_swing_h_dist"] = (c - swing_h_price) / a  # ลบ = อยู่ใต้ swing high
+    df["struct_swing_l_dist"] = (c - swing_l_price) / a  # บวก = เหนือ swing low
+
+    def _bars_since(flag: pd.Series) -> pd.Series:
+        seen = flag.cumsum()
+        out = flag.groupby(seen).cumcount()
+        return out.where(seen > 0)
+
+    df["struct_bars_since_swing_h"] = _bars_since(conf_h)
+    df["struct_bars_since_swing_l"] = _bars_since(conf_l)
+
+    # BOS: ปิดทะลุ swing ล่าสุด · CHoCH: ทิศ BOS ล่าสุดกลับด้านจากครั้งก่อน
+    bos_up = c > swing_h_price
+    bos_dn = c < swing_l_price
+    df["struct_bos_dir"] = np.select([bos_up, bos_dn], [1, -1], default=0)
+    last_dir = pd.Series(np.where(bos_up, 1, np.where(bos_dn, -1, np.nan)), index=df.index).ffill()
+    df["struct_choch"] = (
+        (last_dir != last_dir.shift(1)) & last_dir.notna() & last_dir.shift(1).notna()
+    ).astype(int)
+    df["struct_inside_swing"] = ((c < swing_h_price) & (c > swing_l_price)).astype(int)
+
+    # Order block (simplified): แท่งสีตรงข้ามก่อน impulse — bullish OB = แท่งแดงก่อนพุ่งขึ้น
+    # โซน [l, h] ของแท่งนั้น คงอยู่จนกว่า OB ใหม่จะมาแทน (ffill)
+    up_impulse = (c - c.shift(IMPULSE_BARS)) >= IMPULSE_ATR_MULT * a.shift(IMPULSE_BARS)
+    dn_impulse = (c.shift(IMPULSE_BARS) - c) >= IMPULSE_ATR_MULT * a.shift(IMPULSE_BARS)
+    ob_bull_conf = up_impulse & (c.shift(IMPULSE_BARS + 1) < o.shift(IMPULSE_BARS + 1))
+    ob_bear_conf = dn_impulse & (c.shift(IMPULSE_BARS + 1) > o.shift(IMPULSE_BARS + 1))
+    ob_bull_lo = lo.shift(IMPULSE_BARS + 1).where(ob_bull_conf).ffill()
+    ob_bull_hi = h.shift(IMPULSE_BARS + 1).where(ob_bull_conf).ffill()
+    ob_bear_lo = lo.shift(IMPULSE_BARS + 1).where(ob_bear_conf).ffill()
+    ob_bear_hi = h.shift(IMPULSE_BARS + 1).where(ob_bear_conf).ffill()
+    df["struct_ob_bull_dist"] = (c - (ob_bull_lo + ob_bull_hi) / 2) / a
+    df["struct_ob_bear_dist"] = (c - (ob_bear_lo + ob_bear_hi) / 2) / a
+    df["struct_in_ob"] = (
+        ((c >= ob_bull_lo) & (c <= ob_bull_hi)) | ((c >= ob_bear_lo) & (c <= ob_bear_hi))
+    ).astype(int)
+
+    # FVG (3 แท่ง): bull gap เมื่อ low[t] > high[t-2] · bear เมื่อ high[t] < low[t-2]
+    fvg_bull = (lo - h.shift(2)) > 0
+    fvg_bear = (lo.shift(2) - h) > 0
+    bull_top = h.shift(2).where(fvg_bull).ffill()  # ขอบบน gap ล่าสุด
+    bear_bot = lo.shift(2).where(fvg_bear).ffill()  # ขอบล่าง gap ล่าสุด
+    df["struct_fvg_bull_dist"] = (c - bull_top) / a  # ลบ = ราคายังลอยเหนือ gap
+    df["struct_fvg_bear_dist"] = (c - bear_bot) / a
+    df["struct_fvg_active"] = (
+        (bull_top.notna() & (c > bull_top)) | (bear_bot.notna() & (c < bear_bot))
+    ).astype(int)
+    df["struct_fvg_count24"] = (
+        (fvg_bull.astype(int) + fvg_bear.astype(int)).rolling(FVG_LOOKBACK).sum()
+    )
+
+    # ตำแหน่งใน range 50 แท่ง (0 = ก้น, 1 = ยอด)
+    lo50, hi50 = lo.rolling(50).min(), h.rolling(50).max()
+    df["struct_range_pos"] = (c - lo50) / (hi50 - lo50).replace(0, np.nan)
+
+    return df
+
+
+STRUCTURE_COLUMNS = [
+    "struct_swing_h_dist",
+    "struct_swing_l_dist",
+    "struct_bars_since_swing_h",
+    "struct_bars_since_swing_l",
+    "struct_bos_dir",
+    "struct_choch",
+    "struct_inside_swing",
+    "struct_ob_bull_dist",
+    "struct_ob_bear_dist",
+    "struct_in_ob",
+    "struct_fvg_bull_dist",
+    "struct_fvg_bear_dist",
+    "struct_fvg_active",
+    "struct_fvg_count24",
+    "struct_range_pos",
 ]
 
 
@@ -235,21 +379,33 @@ MEAN_REVERSION_COLUMNS = [
 # เท่านั้น ส่วน microstructure/session ยังเก็บโค้ดไว้ให้ทดลองต่อได้ผ่าน
 # FEATURE_COLUMNS_V2_FULL (เผื่อข้อมูลเยอะขึ้นแล้วอาจช่วยขึ้นก็ได้ ยังสรุปตายตัวไม่ได้
 # จากข้อมูลแค่ 21 วัน)
+#
+# Phase B (7 ธ.ค. 2026) — เพิ่ม STRUCTURE_COLUMNS (swing/BOS/OB/FVG) เข้าชุด default:
+# อยู่ระหว่างพิสูจน์ด้วย walk-forward A/B — โมเดลเก่า (bundle เก็บชื่อคอลัมน์ของตัวเอง)
+# ไม่กระทบเพราะ inference เลือกคอลัมน์ตาม bundle["features"] ไม่ใช่ค่าคงที่นี้
 
-FEATURE_COLUMNS_V2 = FEATURE_COLUMNS_V1 + MTF_COLUMNS + MEAN_REVERSION_COLUMNS
-FEATURE_COLUMNS_V2_FULL = FEATURE_COLUMNS_V1 + MTF_COLUMNS + MICROSTRUCTURE_COLUMNS + SESSION_COLUMNS + MEAN_REVERSION_COLUMNS
+FEATURE_COLUMNS_V2 = FEATURE_COLUMNS_V1 + MTF_COLUMNS + MEAN_REVERSION_COLUMNS + STRUCTURE_COLUMNS
+FEATURE_COLUMNS_V2_FULL = (
+    FEATURE_COLUMNS_V1
+    + MTF_COLUMNS
+    + MICROSTRUCTURE_COLUMNS
+    + SESSION_COLUMNS
+    + MEAN_REVERSION_COLUMNS
+    + STRUCTURE_COLUMNS
+)
 
 
 def build_features_v2(df: pd.DataFrame) -> pd.DataFrame:
-    """raw OHLCV -> features เดิมทั้งหมด + มัลติไทม์เฟรม + microstructure + session + mean_reversion
+    """raw OHLCV -> features เดิมทั้งหมด + มัลติไทม์เฟรม + microstructure + session + mean_reversion + structure
     (คำนวณทุกกลุ่มไว้เสมอ — การเลือกว่าจะ "ใช้" คอลัมน์ไหนทำที่ build_dataset_v2
     ผ่าน feature_columns เพื่อให้ทดลอง subset ต่างๆ ได้โดยไม่ต้องคำนวณซ้ำ)
     """
-    df = build_features(df)              # features.py เดิม (รวม indicators พื้นฐาน)
+    df = build_features(df)  # features.py เดิม (รวม indicators พื้นฐาน)
     df = add_multi_timeframe_features(df)
     df = add_microstructure_features(df)
     df = add_session_features(df)
     df = add_mean_reversion_features(df)
+    df = add_structure_features(df)  # Phase B: swing/BOS/order block/FVG (causal)
     return df
 
 

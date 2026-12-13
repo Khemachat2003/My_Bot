@@ -156,7 +156,10 @@ def train_one(df: pd.DataFrame, horizon: int, out_name: str, label: str):
 
     min_signals = max(20, int(len(X_val) * 0.03))
     chosen = pick_best_threshold(y_val, proba_val, min_signals)
-    dynamic_conf = chosen["conf"] if chosen["conf"] is not None else 0.52
+    # ไม่มี threshold ไหนกำไรบน validation → ใช้ 0.55 (ค่ากลางเดียวกับ fallback ของ
+    # notifier) แทน 0.52 เดิม — 0.52 คือชั้นที่ walk-forward เคยเจอว่า net แย่สุด
+    # (เคสจริง: bundle production ค้าง chosen_conf=0.52 จาก fallback นี้)
+    dynamic_conf = chosen["conf"] if chosen["conf"] is not None else 0.55
     test_eval = evaluate_on_test(y_test, proba_test, dynamic_conf, min_signals)
 
     print(f"  n_rows={len(X)}  auc_val={auc_val:.4f}  auc_test={auc_test:.4f}")
