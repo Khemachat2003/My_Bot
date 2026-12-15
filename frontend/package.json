@@ -2,7 +2,7 @@
   "name": "xauusd-dashboard",
   "private": true,
   "version": "1.0.0",
-  "description": "XAUUSD Pro Trading Terminal — dashboard SPA (เสิร์ฟโดย backend/api.py จาก frontend/dist)",
+  "description": "FX Gold Bot Dashboard — multi-pair trading monitor SPA (เสิร์ฟโดย backend/api.py จาก frontend/dist)",
   "type": "module",
   "scripts": {
     "dev": "vite",

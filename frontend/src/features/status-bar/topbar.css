@@ -8,10 +8,10 @@
   }
   .brand{display:flex; align-items:center; gap:9px; white-space:nowrap;}
   .brand .logo{
-    width:30px; height:30px; border-radius:8px; display:grid; place-items:center;
-    background:linear-gradient(135deg,#26A69A,#2962FF); font-weight:900; color:#04121a; font-size:14px;
-    box-shadow:0 1px 2px rgba(0,0,0,.3);
+    width:30px; height:30px; border-radius:8px; overflow:hidden; display:block;
+    box-shadow:0 1px 3px rgba(0,0,0,.35);
   }
+  .brand .logo svg{display:block; width:100%; height:100%;}
   .brand .name{font-size:14px; font-weight:800; letter-spacing:.6px;}
   .brand .name span{color:var(--cyan);}
   .brand .ver{font-size:9.5px; color:var(--muted); letter-spacing:1.5px; font-weight:700;}

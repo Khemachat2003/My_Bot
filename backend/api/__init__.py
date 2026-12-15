@@ -153,7 +153,7 @@ _DOCS_KW = (
         "openapi_url": None,
     }
 )
-app = FastAPI(title="XAUUSD Bot Dashboard", **_DOCS_KW)
+app = FastAPI(title="FX Gold Bot Dashboard", **_DOCS_KW)
 
 
 @app.on_event("startup")
