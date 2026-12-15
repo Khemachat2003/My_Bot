@@ -177,8 +177,8 @@ LOGIN_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>XAUUSD Bot — เข้าสู่ระบบ PRO TERMINAL</title>
-<link rel="icon" href="data:,">
+<title>FX Gold Bot — เข้าสู่ระบบ PRO TERMINAL</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect x='.5' y='.5' width='55' height='55' rx='16' fill='%230F1522' stroke='%232A3347'/%3E%3Cpath d='M16 23v24' stroke='%233B82F6' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='12' y='28' width='8' height='14' rx='1.5' fill='%233B82F6'/%3E%3Cpath d='M28 15v24' stroke='%23F5B83D' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='24' y='20' width='8' height='14' rx='1.5' fill='%23F5B83D'/%3E%3Cpath d='M40 9v28' stroke='%2310B981' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='36' y='13' width='8' height='19' rx='1.5' fill='%2310B981'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/src/vendor/fonts/fonts.css">
 <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
 <style>
@@ -305,20 +305,13 @@ LOGIN_HTML = """<!DOCTYPE html>
 
   /* ส่วนหัวแบรนด์ */
   .brand-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .au-badge {
-    width: 40px; height: 40px; border-radius: 11px;
-    display: grid; place-items: center; position: relative;
-    background: linear-gradient(135deg, rgba(232, 163, 61, 0.22), rgba(232, 163, 61, 0.06));
-    border: 1px solid rgba(232, 163, 61, 0.45);
-    color: var(--warn); font-family: var(--font-mono);
-    font-weight: 600; font-size: 16px; letter-spacing: 0.5px;
-    box-shadow: 0 4px 14px rgba(232, 163, 61, 0.15); flex-shrink: 0;
+
+  /* โลโก้ candlesticks — inline SVG 56x56 (multi-pair: ทอง/น้ำเงิน/เขียว) ไม่มีฟอนต์ในโลโก้ */
+  .au-logo {
+    width: 56px; height: 56px; flex-shrink: 0;
+    filter: drop-shadow(0 4px 14px rgba(59, 130, 246, 0.22));
   }
-  .au-badge small {
-    position: absolute; bottom: 2px; right: 4px;
-    font-family: var(--font-mono); font-size: 8px;
-    color: var(--text); opacity: 0.8;
-  }
+  .au-logo svg { display: block; width: 100%; height: 100%; }
   .brand-title { min-width: 0; }
   .brand-kicker {
     font-family: var(--font-mono); font-size: 10px; font-weight: 600;
@@ -448,7 +441,6 @@ LOGIN_HTML = """<!DOCTYPE html>
     body { padding: 14px 12px; justify-content: flex-start; }
     .card { padding: 16px 16px 14px; }
     h1 { font-size: 16px; }
-    .au-badge { width: 36px; height: 36px; font-size: 14px; border-radius: 10px; }
     .brand-head { margin-bottom: 10px; }
     .eng-line { font-size: 9px; padding: 6px 8px; column-gap: 10px; margin-bottom: 12px; }
     .field { margin-bottom: 10px; }
@@ -486,10 +478,20 @@ LOGIN_HTML = """<!DOCTYPE html>
 
     <div class="card">
       <div class="brand-head">
-        <div class="au-badge" aria-hidden="true">Au<small>79</small></div>
+        <div class="au-logo" aria-hidden="true">
+          <svg viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0.5" y="0.5" width="55" height="55" rx="16" fill="#0F1522" stroke="#2A3347"/>
+            <path d="M16 23v24" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/>
+            <rect x="12" y="28" width="8" height="14" rx="1.5" fill="#3B82F6"/>
+            <path d="M28 15v24" stroke="#F5B83D" stroke-width="2" stroke-linecap="round"/>
+            <rect x="24" y="20" width="8" height="14" rx="1.5" fill="#F5B83D"/>
+            <path d="M40 9v28" stroke="#10B981" stroke-width="2" stroke-linecap="round"/>
+            <rect x="36" y="13" width="8" height="19" rx="1.5" fill="#10B981"/>
+          </svg>
+        </div>
         <div class="brand-title">
-          <div class="brand-kicker">XAUUSD PRO TERMINAL</div>
-          <h1>XAUUSD <span>Bot</span> Dashboard</h1>
+          <div class="brand-kicker">FX · GOLD PRO TERMINAL</div>
+          <h1>FX Gold <span>Bot</span> Dashboard</h1>
         </div>
       </div>
 
@@ -537,7 +539,7 @@ LOGIN_HTML = """<!DOCTYPE html>
 
     <div class="sec-foot">
       <span><i class="ti ti-shield-lock" aria-hidden="true"></i> SECURE SESSION</span>
-      <span>XAUUSD · GOLD SPOT MONITOR</span>
+      <span>FX · GOLD · MULTI-PAIR MONITOR</span>
     </div>
   </div>
 

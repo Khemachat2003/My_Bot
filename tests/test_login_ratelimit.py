@@ -86,7 +86,7 @@ def test_login_page_hides_internal_details(auth_client):
     """หน้า /login (ก่อนล็อกอิน) ห้ามเปิดเผย .env / ชื่อตัวแปร / อัลกอริทึม"""
     r = auth_client.get("/login")
     assert r.status_code == 200
-    assert "XAUUSD Bot" in r.text  # ยืนยันยังเป็นหน้า login ของระบบเดิม
+    assert "FX Gold Bot" in r.text  # ยืนยันยังเป็นหน้า login ของระบบเดิม
     for secret_leak in (".env", "DASHBOARD_USER", "DASHBOARD_PASS", "HMAC"):
         assert secret_leak not in r.text, f"รั่วรายละเอียดภายใน: {secret_leak}"
     assert "SECURE SESSION" in r.text

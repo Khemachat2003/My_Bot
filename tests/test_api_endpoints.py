@@ -368,7 +368,7 @@ def test_web_page_redirects_to_login(auth_client):
 def test_login_page_returns_html(auth_client):
     r = auth_client.get("/login")
     assert r.status_code == 200
-    assert "XAUUSD Bot" in r.text
+    assert "FX Gold Bot" in r.text
 
 
 def test_login_correct_sets_session_cookie(auth_client):
