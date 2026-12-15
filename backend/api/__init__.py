@@ -32,6 +32,7 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -170,16 +171,8 @@ def health():
 # เก็บไว้ในไฟล์นี้พร้อมระบบ auth เพราะ login_page/login อ่าน DASHBOARD_USER/PASS
 # ณ runtime (ต้องตอบสนองต่อการ patch ค่าใน tests — ห้าม bind เป็นค่าตายตอน import)
 _LOGIN_MSG = ""
-# ไม่เฉลย user/pass เริ่มต้นบนหน้า login (กันคนแปลกหน้าลองรหัสผ่านจากที่เห็นบนหน้าเว็บ)
-_HINT = (
-    "<div class='hint'>"
-    "<span class='hint-badge'>ENV CONFIG</span>"
-    "<span>ชื่อผู้ใช้/รหัสผ่านตั้งได้ในไฟล์ <code>.env</code> → "
-    "<code>DASHBOARD_USER</code> / <code>DASHBOARD_PASS</code></span>"
-    "</div>"
-)
 
-LOGIN_HTML = f"""<!DOCTYPE html>
+LOGIN_HTML = """<!DOCTYPE html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
@@ -189,17 +182,17 @@ LOGIN_HTML = f"""<!DOCTYPE html>
 <link rel="stylesheet" href="/static/src/vendor/fonts/fonts.css">
 <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
 <style>
-  :root {{
+  /* ดีไซน์โทนเทอร์มินัลเทรด — 2 ตระกูลฟอนต์: IBM Plex Sans Thai (ข้อความ/ไทย)
+     + IBM Plex Mono (label/ตัวเลข) · สีอ่านได้ครบ contrast ≥ 4.5:1 (WCAG AA) */
+  :root {
     --bg: #0B0E14;
     --surface: #131722;
     --surface-alt: #1E222D;
-    --surface-hover: #252A37;
     --border: #2A2E39;
     --border-subtle: #1E222D;
     --text: #D1D4DC;
     --text-bright: #F0F3FA;
-    --muted: #8A8F9C;
-    --dim: #5D6673;
+    --muted: #8A8F9C;   /* label/รอง — contrast ~5.2:1 บน --surface */
     --bull: #16C784;
     --bull-dim: rgba(22, 199, 132, 0.12);
     --bear: #F0465C;
@@ -209,14 +202,13 @@ LOGIN_HTML = f"""<!DOCTYPE html>
     --accent: #4C8DFF;
     --accent-strong: #2962FF;
     --accent-dim: rgba(76, 141, 255, 0.14);
-    --font-display: 'Archivo', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-body: 'IBM Plex Sans Thai', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'IBM Plex Mono', 'SF Mono', Consolas, monospace;
-  }}
+    --font-body: 'IBM Plex Sans Thai','IBM Plex Sans',-apple-system,BlinkMacSystemFont,sans-serif;
+    --font-mono: 'IBM Plex Mono','SF Mono',Consolas,monospace;
+  }
 
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  * { box-sizing: border-box; margin: 0; padding: 0; }
 
-  body {{
+  body {
     font-family: var(--font-body);
     background-color: var(--bg);
     color: var(--text);
@@ -225,13 +217,13 @@ LOGIN_HTML = f"""<!DOCTYPE html>
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 24px 16px;
+    padding: 20px 14px;
     position: relative;
     overflow-x: hidden;
-  }}
+  }
 
   /* พื้นหลังตารางกราฟเทรด + แสง Ambient โทนเทอร์มินัล */
-  body::before {{
+  body::before {
     content: '';
     position: fixed;
     inset: 0;
@@ -244,401 +236,234 @@ LOGIN_HTML = f"""<!DOCTYPE html>
       linear-gradient(to right, rgba(42, 46, 57, 0.22) 1px, transparent 1px),
       linear-gradient(to bottom, rgba(42, 46, 57, 0.22) 1px, transparent 1px);
     background-size: auto, auto, auto, 36px 36px, 36px 36px;
-  }}
+  }
 
-  /* เส้นกราฟจำลองจางๆ ด้านหลังให้สมกับเป็นเว็บมอนิเตอร์เทรด */
-  .bg-chart {{
+  /* เส้นกราฟจำลองจางๆ ด้านหลังให้บรรยากาศหน้าจอมอนิเตอร์เทรด */
+  .bg-chart {
     position: fixed;
     inset: auto 0 0 0;
     height: 46vh;
     z-index: 0;
     pointer-events: none;
     opacity: 0.32;
-  }}
-  .bg-chart svg {{
-    width: 100%;
-    height: 100%;
-    display: block;
-  }}
+  }
+  .bg-chart svg { width: 100%; height: 100%; display: block; }
 
-  .login-shell {{
-    position: relative;
-    z-index: 1;
-    width: 100%;
-    max-width: 440px;
-  }}
+  .login-shell { position: relative; z-index: 1; width: 100%; max-width: 420px; }
 
-  /* แถบสถานะเทอร์มินัลด้านบนการ์ด */
-  .terminal-bar {{
+  /* แถบสถานะเทอร์มินัลด้านบนการ์ด — จุดไฟ + นาฬิกา UTC·ICT */
+  .terminal-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 8px 14px;
+    padding: 7px 12px;
     margin-bottom: 10px;
     background: rgba(19, 23, 34, 0.88);
     border: 1px solid var(--border);
     border-radius: 10px;
     backdrop-filter: blur(8px);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--muted);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  }}
-  .t-status {{
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--bull);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-  }}
-  .live-dot {{
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--bull);
-    box-shadow: 0 0 8px var(--bull);
+  }
+  .t-status {
+    display: inline-flex; align-items: center; gap: 7px;
+    color: var(--bull); font-weight: 600; letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--bull); box-shadow: 0 0 8px var(--bull);
     animation: pulseDot 2s ease-in-out infinite;
-  }}
-  @keyframes pulseDot {{
-    0%, 100% {{ opacity: 1; transform: scale(1); }}
-    50% {{ opacity: 0.35; transform: scale(0.92); }}
-  }}
-  .t-clock {{
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-    background: var(--surface-alt);
-    padding: 2px 8px;
-    border-radius: 5px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-  }}
+  }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.92); } }
+  .t-clock {
+    color: var(--text); font-variant-numeric: tabular-nums;
+    background: var(--surface-alt); padding: 2px 8px;
+    border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.05);
+    white-space: nowrap;
+  }
 
   /* การ์ดล็อกอินหลัก */
-  .card {{
+  .card {
     background: linear-gradient(180deg, rgba(23, 28, 40, 0.96) 0%, rgba(19, 23, 34, 0.98) 100%);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 28px 30px 26px;
-    box-shadow:
-      0 20px 50px rgba(0, 0, 0, 0.65),
-      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    padding: 22px 24px 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     backdrop-filter: blur(12px);
     position: relative;
     overflow: hidden;
-  }}
-  /* เส้นคาดสีทอง+ฟ้าด้านบนการ์ด */
-  .card::before {{
+  }
+  .card::before {
     content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
     background: linear-gradient(90deg, var(--warn) 0%, var(--accent) 55%, var(--bull) 100%);
-  }}
+  }
 
-  /* ส่วนหัวแบรนด์ XAUUSD PRO TERMINAL */
-  .brand-head {{
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-bottom: 16px;
-  }}
-  .au-badge {{
-    width: 46px;
-    height: 46px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    position: relative;
+  /* ส่วนหัวแบรนด์ */
+  .brand-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .au-badge {
+    width: 40px; height: 40px; border-radius: 11px;
+    display: grid; place-items: center; position: relative;
     background: linear-gradient(135deg, rgba(232, 163, 61, 0.22), rgba(232, 163, 61, 0.06));
     border: 1px solid rgba(232, 163, 61, 0.45);
-    color: var(--warn);
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 18px;
-    letter-spacing: 0.5px;
-    box-shadow: 0 4px 14px rgba(232, 163, 61, 0.15);
-    flex-shrink: 0;
-  }}
-  .au-badge small {{
-    position: absolute;
-    bottom: 3px;
-    right: 5px;
-    font-family: var(--font-mono);
-    font-size: 8px;
-    color: var(--text);
-    opacity: 0.75;
-  }}
-  .brand-title {{
-    min-width: 0;
-  }}
-  .brand-kicker {{
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    color: var(--accent);
-    text-transform: uppercase;
-    margin-bottom: 3px;
-  }}
-  h1 {{
-    font-family: var(--font-display);
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--text-bright);
-    letter-spacing: 0.02em;
-    margin: 0;
-    line-height: 1.2;
-  }}
-  h1 span {{
-    color: var(--warn);
-  }}
-  .sub {{
-    color: var(--muted);
-    font-size: 13px;
-    margin: 4px 0 0;
-    line-height: 1.45;
-  }}
+    color: var(--warn); font-family: var(--font-mono);
+    font-weight: 600; font-size: 16px; letter-spacing: 0.5px;
+    box-shadow: 0 4px 14px rgba(232, 163, 61, 0.15); flex-shrink: 0;
+  }
+  .au-badge small {
+    position: absolute; bottom: 2px; right: 4px;
+    font-family: var(--font-mono); font-size: 8px;
+    color: var(--text); opacity: 0.8;
+  }
+  .brand-title { min-width: 0; }
+  .brand-kicker {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+    letter-spacing: 0.14em; color: var(--accent);
+    text-transform: uppercase; margin-bottom: 3px; white-space: nowrap;
+  }
+  h1 {
+    font-family: var(--font-body); font-size: 18px; font-weight: 600;
+    color: var(--text-bright); letter-spacing: 0.02em;
+    margin: 0; line-height: 1.2;
+  }
+  h1 span { color: var(--warn); }
 
-  /* แถบป้ายโมดูลมอนิเตอร์เทรด (2 เครื่องยนต์ + MT5) */
-  .engine-strip {{
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 7px;
-    margin: 16px 0 20px;
-    padding: 9px;
-    background: rgba(11, 14, 20, 0.65);
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-  }}
-  .eng-chip {{
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 6px 8px;
-    background: var(--surface-alt);
-    border-radius: 7px;
-    border-left: 2px solid var(--accent);
-  }}
-  .eng-chip.rule {{ border-left-color: var(--bull); }}
-  .eng-chip.exec {{ border-left-color: var(--warn); }}
-  .eng-chip .e-tag {{
-    font-family: var(--font-mono);
-    font-size: 9px;
-    font-weight: 600;
-    color: var(--muted);
-    letter-spacing: 0.05em;
-  }}
-  .eng-chip .e-val {{
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-bright);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }}
+  /* แถบสรุประบบ — บรรทัดเดียว กระชับ */
+  .eng-line {
+    display: flex; flex-wrap: wrap; align-items: center;
+    column-gap: 12px; row-gap: 4px;
+    margin: 0 0 14px; padding: 7px 10px;
+    background: rgba(11, 14, 20, 0.6);
+    border: 1px solid var(--border-subtle); border-radius: 8px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+  .eng-line span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .edot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .edot.ml { background: var(--accent); box-shadow: 0 0 6px rgba(76, 141, 255, 0.6); }
+  .edot.rb { background: var(--bull); box-shadow: 0 0 6px rgba(22, 199, 132, 0.6); }
+  .edot.fx { background: var(--warn); box-shadow: 0 0 6px rgba(232, 163, 61, 0.6); }
 
-  /* กล่องแจ้งเตือน Error */
-  .err {{
-    color: var(--bear);
-    font-size: 12.5px;
-    font-weight: 500;
-    margin: 0 0 12px;
-    min-height: 20px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    line-height: 1.4;
-  }}
-  .err:not(:empty) {{
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: var(--bear-dim);
-    border: 1px solid rgba(240, 70, 92, 0.35);
-  }}
-  .err:not(:empty)::before {{
-    content: '▲';
-    font-size: 10px;
-    flex-shrink: 0;
-  }}
-
-  /* ฟอร์มล็อกอิน */
-  .field {{
-    margin-bottom: 15px;
-  }}
-  label {{
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+  /* ฟอร์ม */
+  .field { margin-bottom: 13px; }
+  label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.06em;
     margin: 0 0 6px;
-  }}
-  label .f-tag {{
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--dim);
-    font-weight: 500;
-  }}
-  .input-wrap {{
-    position: relative;
-    display: flex;
-    align-items: center;
-  }}
-  .input-wrap .i-icon {{
-    position: absolute;
-    left: 12px;
-    color: var(--muted);
-    font-size: 16px;
-    pointer-events: none;
-    transition: color 0.15s;
-  }}
-  input {{
-    width: 100%;
-    padding: 11px 38px 11px 38px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: #0D111A;
-    color: var(--text-bright);
-    font-family: var(--font-body);
-    font-size: 14px;
+  }
+  label .f-tag {
+    font-family: var(--font-mono); font-size: 9.5px;
+    color: var(--muted); font-weight: 500;
+  }
+  .input-wrap { position: relative; display: flex; align-items: center; }
+  .input-wrap .i-icon {
+    position: absolute; left: 12px; color: var(--muted);
+    font-size: 15px; pointer-events: none; transition: color 0.15s;
+  }
+  input {
+    width: 100%; min-height: 44px; padding: 12px 38px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: #0D111A; color: var(--text-bright);
+    font-family: var(--font-body); font-size: 14px;
     transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
-  }}
-  input::placeholder {{
-    color: var(--dim);
-    font-size: 13px;
-  }}
-  input:focus {{
-    outline: none;
-    border-color: var(--accent);
-    background: #101521;
-    box-shadow: 0 0 0 3px var(--accent-dim);
-  }}
-  .input-wrap:focus-within .i-icon {{
-    color: var(--accent);
-  }}
+  }
+  input::placeholder { color: var(--muted); font-size: 13px; }
+  input:focus {
+    outline: none; border-color: var(--accent);
+    background: #101521; box-shadow: 0 0 0 3px var(--accent-dim);
+  }
+  .input-wrap:focus-within .i-icon { color: var(--accent); }
 
-  /* ปุ่มสลับดูรหัสผ่าน */
-  .pw-toggle {{
-    position: absolute;
-    right: 8px;
-    width: 28px;
-    height: 28px;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-    font-size: 15px;
+  .pw-toggle {
+    position: absolute; right: 6px; width: 36px; height: 36px;
+    margin: 0; padding: 0; border: none; border-radius: 7px;
+    background: transparent; color: var(--muted); cursor: pointer;
+    display: grid; place-items: center; font-size: 15px;
     transition: color 0.15s, background 0.15s;
-  }}
-  .pw-toggle:hover {{
-    color: var(--text-bright);
-    background: var(--surface-alt);
-  }}
+  }
+  .pw-toggle:hover { color: var(--text-bright); background: var(--surface-alt); }
+  .pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-  /* ปุ่ม Submit หลัก */
-  button[type="submit"] {{
-    width: 100%;
-    margin-top: 6px;
+  /* ปุ่มหลัก — เด่นที่สุดในหน้า */
+  button[type="submit"] {
+    width: 100%; min-height: 46px; margin-top: 6px;
     padding: 12px 16px;
-    border: 1px solid rgba(76, 141, 255, 0.4);
-    border-radius: 9px;
+    border: 1px solid rgba(76, 141, 255, 0.4); border-radius: 9px;
     background: linear-gradient(135deg, var(--accent-strong) 0%, var(--accent) 100%);
-    color: #fff;
-    font-family: var(--font-body);
-    font-size: 14.5px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    color: #fff; font-family: var(--font-body);
+    font-size: 14.5px; font-weight: 600; letter-spacing: 0.02em;
     cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     box-shadow: 0 6px 20px rgba(41, 98, 255, 0.35);
     transition: transform 0.12s, box-shadow 0.15s, filter 0.15s;
-  }}
-  button[type="submit"]:hover {{
-    filter: brightness(1.08);
-    box-shadow: 0 8px 24px rgba(76, 141, 255, 0.45);
-  }}
-  button[type="submit"]:active {{
-    transform: translateY(1px);
-  }}
-  button[type="submit"]:disabled {{
-    opacity: 0.65;
-    cursor: wait;
-  }}
+  }
+  button[type="submit"]:hover { filter: brightness(1.08); box-shadow: 0 8px 24px rgba(76, 141, 255, 0.45); }
+  button[type="submit"]:active { transform: translateY(1px); }
+  button[type="submit"]:disabled { opacity: 0.7; cursor: wait; }
+  button[type="submit"]:focus-visible { outline: 2px solid var(--text-bright); outline-offset: 2px; }
+  .btn-spinner {
+    display: none; width: 14px; height: 14px; flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+  }
+  button.loading .btn-spinner { display: inline-block; }
+  button.loading .b-icon { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* ส่วนท้ายการ์ด (.env hint + security note) */
-  .hint {{
-    display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    color: var(--muted);
-    font-size: 11.5px;
-    margin-top: 20px;
-    padding-top: 15px;
-    border-top: 1px solid var(--border-subtle);
-    line-height: 1.55;
-  }}
-  .hint-badge {{
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    font-weight: 600;
-    color: var(--accent);
-    background: var(--accent-dim);
-    border: 1px solid rgba(76, 141, 255, 0.25);
-    padding: 2px 6px;
-    border-radius: 4px;
-    white-space: nowrap;
-    margin-top: 1px;
-  }}
-  code {{
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-bright);
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    padding: 1px 5px;
-    border-radius: 4px;
-  }}
+  /* กล่องแจ้งเตือนผิดพลาด — ใต้ฟอร์ม + shake เบาๆ */
+  .err {
+    min-height: 22px; margin: 10px 2px 0;
+    color: var(--bear); font-size: 12.5px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px; line-height: 1.4;
+  }
+  .err:not(:empty) {
+    padding: 9px 12px; border-radius: 8px;
+    background: var(--bear-dim); border: 1px solid rgba(240, 70, 92, 0.35);
+  }
+  .err:not(:empty)::before { content: '▲'; font-size: 10px; flex-shrink: 0; }
+  .err.shake { animation: shakeX 0.32s ease; }
+  @keyframes shakeX {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-5px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(2px); }
+  }
 
-  .sec-foot {{
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 12px;
-    padding: 0 6px;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--dim);
-  }}
-  .sec-foot span {{
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }}
+  /* footer ข้อความทั่วไป — ไม่เปิดเผยรายละเอียดภายในระบบ */
+  .sec-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 10px; padding: 0 6px;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--muted);
+  }
+  .sec-foot span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 
-  @media (max-width: 480px) {{
-    .card {{ padding: 22px 20px 20px; }}
-    .engine-strip {{ grid-template-columns: 1fr; gap: 6px; }}
-    .eng-chip {{ flex-direction: row; align-items: center; justify-content: space-between; }}
-    h1 {{ font-size: 18px; }}
-  }}
+  /* มือถือ 360-430px — ชิดบน + บีบช่องว่างให้ฟอร์มอยู่ครึ่งบนจอ ไม่ต้องเลื่อน */
+  @media (max-width: 480px) {
+    body { padding: 14px 12px; justify-content: flex-start; }
+    .card { padding: 16px 16px 14px; }
+    h1 { font-size: 16px; }
+    .au-badge { width: 36px; height: 36px; font-size: 14px; border-radius: 10px; }
+    .brand-head { margin-bottom: 10px; }
+    .eng-line { font-size: 9px; padding: 6px 8px; column-gap: 10px; margin-bottom: 12px; }
+    .field { margin-bottom: 10px; }
+    label { margin: 0 0 5px; }
+    button[type="submit"] { margin-top: 4px; }
+    .err { margin: 8px 2px 0; min-height: 20px; }
+    .terminal-bar { font-size: 10px; padding: 6px 10px; }
+  }
+  @media (max-width: 400px) {
+    .st-label { display: none; }
+    .t-clock { padding: 2px 6px; }
+  }
 </style>
 </head>
 <body>
-  <!-- เส้นกราฟจำลองพื้นหลังสไตล์ TradingView Terminal -->
   <div class="bg-chart" aria-hidden="true">
     <svg viewBox="0 0 1440 320" preserveAspectRatio="none">
       <defs>
@@ -654,10 +479,9 @@ LOGIN_HTML = f"""<!DOCTYPE html>
   </div>
 
   <div class="login-shell">
-    <!-- แถบสถานะเทอร์มินัลด้านบน -->
     <div class="terminal-bar">
-      <span class="t-status"><span class="live-dot"></span>TERMINAL MONITOR READY</span>
-      <span class="t-clock" id="utcClock">--:--:-- UTC</span>
+      <span class="t-status"><span class="live-dot"></span><span class="st-label">SYSTEM READY</span></span>
+      <span class="t-clock" id="utcClock">--:--:-- UTC · --:-- ICT</span>
     </div>
 
     <div class="card">
@@ -666,27 +490,14 @@ LOGIN_HTML = f"""<!DOCTYPE html>
         <div class="brand-title">
           <div class="brand-kicker">XAUUSD PRO TERMINAL</div>
           <h1>XAUUSD <span>Bot</span> Dashboard</h1>
-          <p class="sub">กรอกชื่อผู้ใช้และรหัสผ่านเพื่อเข้าสู่มอนิเตอร์เทรด</p>
         </div>
       </div>
 
-      <!-- แถบแสดงโมดูลระบบ 2 เครื่องยนต์ -->
-      <div class="engine-strip" aria-label="System Engines">
-        <div class="eng-chip">
-          <span class="e-tag">ML ENGINE</span>
-          <span class="e-val">LightGBM M1/M5</span>
-        </div>
-        <div class="eng-chip rule">
-          <span class="e-tag">RULE-BASED</span>
-          <span class="e-val">11-Checklist</span>
-        </div>
-        <div class="eng-chip exec">
-          <span class="e-tag">FEED &amp; EXEC</span>
-          <span class="e-val">Deriv · MT5</span>
-        </div>
+      <div class="eng-line" aria-label="System Engines">
+        <span><i class="edot ml"></i>ML ENGINE</span>
+        <span><i class="edot rb"></i>RULE-BASED 11</span>
+        <span><i class="edot fx"></i>DERIV · MT5</span>
       </div>
-
-      <div class="err" id="err" role="alert"></div>
 
       <form id="loginForm">
         <div class="field">
@@ -715,80 +526,139 @@ LOGIN_HTML = f"""<!DOCTYPE html>
         </div>
 
         <button type="submit" id="submitBtn">
-          <i class="ti ti-terminal-2" aria-hidden="true"></i>
+          <i class="ti ti-terminal-2 b-icon" aria-hidden="true"></i>
+          <span class="btn-spinner" id="btnSpinner" aria-hidden="true"></span>
           <span id="submitText">เข้าสู่ระบบมอนิเตอร์</span>
         </button>
-      </form>
 
-      {_HINT}
+        <div class="err" id="err" role="alert" aria-live="polite"></div>
+      </form>
     </div>
 
     <div class="sec-foot">
-      <span><i class="ti ti-shield-lock"></i> HMAC-SHA256 SESSION</span>
+      <span><i class="ti ti-shield-lock" aria-hidden="true"></i> SECURE SESSION</span>
       <span>XAUUSD · GOLD SPOT MONITOR</span>
     </div>
   </div>
 
 <script>
-  // อัปเดตเวลา UTC สดบนหัวการ์ดมอนิเตอร์
-  function updateUtcClock() {{
-    const el = document.getElementById('utcClock');
+  // นาฬิกา — UTC (วินาที) + เวลาไทย ICT = UTC+7 (ไม่มี daylight saving)
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function updateClock() {
+    var el = document.getElementById('utcClock');
     if (!el) return;
-    const now = new Date();
-    const hh = String(now.getUTCHours()).padStart(2, '0');
-    const mm = String(now.getUTCMinutes()).padStart(2, '0');
-    const ss = String(now.getUTCSeconds()).padStart(2, '0');
-    el.textContent = hh + ':' + mm + ':' + ss + ' UTC';
-  }}
-  updateUtcClock();
-  setInterval(updateUtcClock, 1000);
+    var now = new Date();
+    var uH = now.getUTCHours(), uM = now.getUTCMinutes(), uS = now.getUTCSeconds();
+    var iH = (uH + 7) % 24, iM = uM;
+    el.textContent = pad2(uH) + ':' + pad2(uM) + ':' + pad2(uS) + ' UTC · ' + pad2(iH) + ':' + pad2(iM) + ' ICT';
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
 
   // ปุ่มสลับแสดง/ซ่อนรหัสผ่าน
-  document.getElementById('pwToggle').addEventListener('click', () => {{
-    const pw = document.getElementById('passwordInput');
-    const ic = document.getElementById('pwIcon');
-    const isPw = pw.type === 'password';
+  document.getElementById('pwToggle').addEventListener('click', function () {
+    var pw = document.getElementById('passwordInput');
+    var ic = document.getElementById('pwIcon');
+    var isPw = pw.type === 'password';
     pw.type = isPw ? 'text' : 'password';
     ic.className = isPw ? 'ti ti-eye-off' : 'ti ti-eye';
-  }});
+  });
 
-  // ส่งฟอร์มเข้าสู่ระบบ (คง behavior เดิม 100%)
-  document.getElementById('loginForm').addEventListener('submit', async (e) => {{
+  // ส่งฟอร์ม — กด Enter ในช่องใดก็ submit ได้ (form submit default)
+  document.getElementById('loginForm').addEventListener('submit', async function (e) {
     e.preventDefault();
-    const f = e.target;
-    const btn = document.getElementById('submitBtn');
-    const txt = document.getElementById('submitText');
-    const err = document.getElementById('err');
+    var f = e.target;
+    var btn = document.getElementById('submitBtn');
+    var txt = document.getElementById('submitText');
+    var err = document.getElementById('err');
     err.textContent = '';
+    err.classList.remove('shake');
     btn.disabled = true;
-    txt.textContent = 'กำลังตรวจสอบสิทธิ์...';
-    try {{
-      const res = await fetch('/login', {{
-        method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
-        body: JSON.stringify({{
-          username: f.username.value,
-          password: f.password.value
-        }})
-      }});
-      if (res.redirected) {{
-        location.href = res.url;
-      }} else {{
-        const data = await res.json().catch(() => ({{}}));
-        err.textContent = data.detail || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง';
-        btn.disabled = false;
-        txt.textContent = 'เข้าสู่ระบบมอนิเตอร์';
-      }}
-    }} catch (ex) {{
-      err.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง';
+    btn.classList.add('loading');
+    txt.textContent = 'กำลังตรวจสอบ...';
+    function fail(msg) {
+      err.textContent = msg;
+      err.classList.remove('shake');
+      void err.offsetWidth; /* รีสตาร์ท animation */
+      err.classList.add('shake');
       btn.disabled = false;
+      btn.classList.remove('loading');
       txt.textContent = 'เข้าสู่ระบบมอนิเตอร์';
-    }}
-  }});
+    }
+    try {
+      var res = await fetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: f.username.value, password: f.password.value })
+      });
+      if (res.redirected) {
+        location.href = res.url; /* กำลังเข้าสู่ระบบ — คงสถานะ loading ไว้ */
+        return;
+      }
+      var data = await res.json().catch(function () { return {}; });
+      fail(data.detail || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    } catch (ex) {
+      fail('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+    }
+  });
 </script>
 </body>
 </html>
 """
+
+
+# ── Rate limit หน้า login (ผู้ใช้อนุมัติ 2026-12-15) ──────────────────────────
+# นับเฉพาะความพยายามที่ "ผิด" จาก POST /login ราย IP — ผิดติดกันครบ
+# LOGIN_MAX_ATTEMPTS ครั้ง → ปฏิเสธทุกคำขอจาก IP นั้น LOGIN_LOCKOUT_MINUTES นาที
+# (ไม่แตะ basic-auth ของ /api/* — ทำเฉพาะหน้า login ตามข้อกำหนดงาน)
+# in-memory: รีสตาร์ต process = ล้างตาราง (single-process uvicorn ตามระบบนี้)
+_LOGIN_MAX_ATTEMPTS = max(1, int(os.getenv("LOGIN_MAX_ATTEMPTS", "5") or "5"))
+_LOGIN_LOCKOUT_MIN = max(0.25, float(os.getenv("LOGIN_LOCKOUT_MINUTES", "15") or "15"))
+_login_fail_lock = threading.Lock()
+_login_fails: dict[str, list] = {}  # ip → [จำนวนครั้งที่ผิดสะสม, lock_until]
+
+
+def _login_now() -> float:
+    """เวลาปัจจุบัน (แยกเป็นฟังก์ชันเพื่อให้ tests ย้อนเวลาได้)"""
+    return time.time()
+
+
+def _reset_login_rate_limit() -> None:
+    """ล้างตาราง rate-limit — tests ใช้ตั้งต้นสะอาดทุกเคส"""
+    with _login_fail_lock:
+        _login_fails.clear()
+
+
+def _login_lock_remaining(ip: str) -> float:
+    """วินาทีที่เหลือของการล็อก (0 = ไม่ได้ล็อก) — ล็อกหมดอายุแล้วล้างให้เริ่มนับใหม่"""
+    with _login_fail_lock:
+        state = _login_fails.get(ip)
+        if not state:
+            return 0.0
+        _count, until = state
+        if until and until > _login_now():
+            return until - _login_now()
+        if until:
+            _login_fails.pop(ip, None)
+        return 0.0
+
+
+def _record_login_fail(ip: str) -> None:
+    """นับความพยายามที่ผิด 1 ครั้ง — ครบเกณฑ์ตั้ง lock แล้วรีเซ็ตตัวนับ"""
+    with _login_fail_lock:
+        count, _until = _login_fails.get(ip, [0, 0.0])
+        count += 1
+        until = 0.0
+        if count >= _LOGIN_MAX_ATTEMPTS:
+            until = _login_now() + _LOGIN_LOCKOUT_MIN * 60
+            count = 0
+        _login_fails[ip] = [count, until]
+
+
+def _clear_login_fails(ip: str) -> None:
+    """ล็อกอินสำเร็จ → ล้างประวัติความผิดของ IP นั้น"""
+    with _login_fail_lock:
+        _login_fails.pop(ip, None)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -802,20 +672,32 @@ def login_page():
 def login(body: LoginBody, request: Request):
     if not DASHBOARD_USER or not DASHBOARD_PASS:
         return RedirectResponse("/", status_code=303)
+    # ล็อกชั่วคราวถ้า IP นี้ผิดติดกันเกินเกณฑ์ (ปฏิเสธก่อนตรวจสิทธิ์ กัน brute-force)
+    ip = request.client.host if request.client else "?"
+    remaining = _login_lock_remaining(ip)
+    if remaining > 0:
+        raise HTTPException(
+            status_code=429,
+            detail=f"พยายามเข้าสู่ระบบมากเกินไป โปรดลองใหม่ในอีก {int(remaining // 60) + 1} นาที",
+            headers={"Retry-After": str(int(remaining) + 1)},
+        )
     ok_user = secrets.compare_digest(body.username, DASHBOARD_USER)
     ok_pass = secrets.compare_digest(body.password, DASHBOARD_PASS)
     if not (ok_user and ok_pass):
+        _record_login_fail(ip)
+        # ข้อความกลาง — ไม่บอกว่าผิดช่องไหน (กัน user enumeration)
         raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     # กัน brute-force จากอินเทอร์เน็ต: ถ้ายังใช้ user/pass เริ่มต้น → อนุญาตเฉพาะ localhost
     if _default_creds_used() and not _is_localhost(request):
+        _record_login_fail(ip)
         print(
             f"[Security] ❌ ปฏิเสธ login ด้วยรหัสผ่านเริ่มต้นจาก IP ภายนอก "
-            f"({request.client.host if request.client else '?'}) — ตั้ง DASHBOARD_USER/DASHBOARD_PASS ใน .env ก่อน"
+            f"({ip}) — ตั้ง DASHBOARD_USER/DASHBOARD_PASS ใน .env ก่อน"
         )
-        raise HTTPException(
-            status_code=403,
-            detail="รหัสผ่านเริ่มต้นใช้ได้เฉพาะ localhost — ตั้ง DASHBOARD_USER/DASHBOARD_PASS ใน .env ก่อน",
-        )
+        # detail กลาง — ไม่เปิดเผยรายละเอียดภายใน (ชื่อตัวแปร/ไฟล์) บนหน้าที่ยังไม่ล็อกอิน
+        # (เหตุผลละเอียดอยู่ใน log ฝั่ง server ซึ่งเจ้าของระบบอ่านได้ตามปกติ)
+        raise HTTPException(status_code=403, detail="การเข้าสู่ระบบถูกปฏิเสธ")
+    _clear_login_fails(ip)
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(
         _SESSION_COOKIE,

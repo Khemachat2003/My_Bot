@@ -16,6 +16,8 @@
 | GET | `/api/health` | - | `{status, service}` | docker healthcheck / deploy script |
 | GET | `/login` | - | HTML หน้า login | เบราว์เซอร์ |
 | POST | `/login` | JSON `{username, password}` | 303 → `/` + cookie | ฟอร์ม login |
+| POST | `/login` (ผิด) | - | 401 `{detail}` ข้อความกลาง | ฟอร์ม login |
+| POST | `/login` (ผิดติดกันเกิน `LOGIN_MAX_ATTEMPTS` จาก IP เดียวกัน) | - | **429** `{detail}` + `Retry-After` (ล็อก `LOGIN_LOCKOUT_MINUTES` นาที) | กัน brute-force หน้า login (เพิ่ม 2026-12-15) |
 | GET | `/logout` | - | 303 → `/login` | ปุ่ม "ออกจากระบบ" |
 
 ## ข้อมูลราคา/ตลาด

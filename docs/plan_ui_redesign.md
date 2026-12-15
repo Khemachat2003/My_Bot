@@ -54,6 +54,13 @@
 - **ไม่บังคับ Auth บนไฟล์ฟอนต์:** เนื่องจาก `/static` ไม่ได้ครอบด้วย `require_auth` หน้า `/login` จึงโหลดฟอนต์จาก `/static/src/vendor/fonts/fonts.css` ได้โดยตรง ไม่พึ่งพา Google Fonts CDN
 - **ผ่าน Characterization Tests เดิมทั้งหมด:** คงข้อความสำคัญ เช่น `"XAUUSD Bot"` ใน HTML เพื่อให้ `tests/test_api_endpoints.py::test_login_page_returns_html` ผ่าน 100%
 
+### Phase 1.1 — Security Hardening (ตามรายการผู้ใช้ 15 ธ.ค. 2026)
+- **ไม่เปิดเผยรายละเอียดภายในบนหน้าก่อนล็อกอิน:** ลบ hint `.env → DASHBOARD_USER/DASHBOARD_PASS` ออกจากหน้าเว็บสิ้นเชิง · footer "HMAC-SHA256 SESSION" → "SECURE SESSION" · ข้อความ 403 (เคสรหัสเริ่มต้นจาก IP ภายนอก) เปลี่ยนเป็นข้อความกลาง "การเข้าสู่ระบบถูกปฏิเสธ" (เหตุผลละเอียดยังอยู่ใน log ฝั่ง server)
+- **Rate limit / lockout ฝั่ง server (POST /login):** ผิดติดกันเกิน `LOGIN_MAX_ATTEMPTS` (default 5) จาก IP เดียวกัน → 429 + `Retry-After` นาน `LOGIN_LOCKOUT_MINUTES` (default 15) นาที — ล็อกอินถูก → ล้างตัวนับ · ใช้ in-memory per-IP (single-process uvicorn) · ทำเฉพาะหน้า login ไม่แตะ basic-auth ของ `/api/*` · เทสต์ใหม่ `tests/test_login_ratelimit.py` 6 เคส
+- **ฟอนต์ลดเหลือ 2 ตระกูลบนหน้า login:** IBM Plex Sans Thai (ข้อความ) + IBM Plex Mono (label/ตัวเลข) — ถอด Archivo ออกจากหน้า login · contrast ข้อความรองปรับเป็น `--muted` #8A8F9C (≥4.5:1 WCAG AA)
+- **มือถือ:** แถบ engine 3 กล่อง → บรรทัดเดียว · ฟอร์มชิดบนจบในครึ่งบนจอ (วัดจริง 360-430px: formBottom ~52% ของ 780px, ไม่มี horizontal scroll) · input 49px / ปุ่ม 50px (≥44px)
+- **2FA (TOTP): เลื่อนออกไป** — เงื่อนไขผู้ใช้ "ถ้าระบบเชื่อมกับบัญชีเทรดจริง" ยังไม่เป็นจริง (dashboard = monitor อ่านอย่างเดียว ไม่ได้สั่งเทรดผ่านหน้าเว็บ — executor MT5 รันแยก) · หากต้องการภายหลังต้องอนุมัติแตะ flow auth แยก
+
 ---
 
 ## 3. Phase 2: แผนรีดีไซน์ตัวเว็บ Dashboard หลัก (ดำเนินการเมื่อผู้ใช้ OK กับดีไซน์หน้า Login)
