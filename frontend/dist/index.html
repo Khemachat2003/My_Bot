@@ -12,8 +12,8 @@
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
 <!-- CSS + JS ทั้งหมดอยู่ใน src/ (แยกตาม feature) — แผนที่ไฟล์: frontend/AGENTS.md / docs/code_map.md -->
-  <script type="module" crossorigin src="/static/dist/assets/index-D72wcBL0.js"></script>
-  <link rel="stylesheet" crossorigin href="/static/dist/assets/index-DrVNd_Cl.css">
+  <script type="module" crossorigin src="/static/dist/assets/index-DEfu7pCB.js"></script>
+  <link rel="stylesheet" crossorigin href="/static/dist/assets/index-BbJH4Wwd.css">
 </head>
 <body>
 
@@ -297,30 +297,30 @@
 
 <!-- ─── ML ─── (Phase C-2: กลายเป็น sub-tab pane ของ tab-signals) -->
   <div class="subtab-pane" id="pane-ml" data-pane="ml" style="display:none;">
-    <!-- C-8: ticker strip — แถบเรียบแนวนอน ไอคอน chip ซ้าย (ต่างจาก stat-board ของ Journal) -->
+    <!-- C-8: ticker strip — แถบเรียบแนวนอน ไอคอน chip ซ้าย (ต่างจาก stat-board ของ Journal) · Phase 2.3: .skel รอโหลด -->
     <div class="ticker-strip">
       <div class="tk">
         <span class="tk-ic"><i class="ti ti-target"></i></span>
         <div class="tk-body">
           <div class="tk-lbl">ML Winrate</div>
-          <div class="val" id="mlWr">–</div>
-          <div class="tk-sub" id="mlWrSub">–</div>
+          <div class="val skel" id="mlWr"></div>
+          <div class="tk-sub skel" id="mlWrSub"></div>
         </div>
       </div>
       <div class="tk">
         <span class="tk-ic warn"><i class="ti ti-activity"></i></span>
         <div class="tk-body">
           <div class="tk-lbl">Resolved / Pending</div>
-          <div class="val" id="mlN">–</div>
-          <div class="tk-sub" id="mlNsub">–</div>
+          <div class="val skel" id="mlN"></div>
+          <div class="tk-sub skel" id="mlNsub"></div>
         </div>
       </div>
       <div class="tk">
         <span class="tk-ic up"><i class="ti ti-gauge"></i></span>
         <div class="tk-body">
           <div class="tk-lbl">Confidence</div>
-          <div class="val" id="mlCi">–</div>
-          <div class="tk-sub">BE <b id="mlBe">–</b> · Margin <b id="mlMargin">–</b></div>
+          <div class="val skel" id="mlCi"></div>
+          <div class="tk-sub">BE <b id="mlBe" class="skel"></b> · Margin <b id="mlMargin" class="skel"></b></div>
         </div>
       </div>
     </div>
@@ -328,17 +328,17 @@
       <div class="j-cmp-card">
         <h4><span class="dot ml"></span>Hold 15 นาที (M1)</h4>
         <div class="j-cmp-stats">
-          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val" id="mlWrM1">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val" id="mlM1N">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val" id="mlM1Pnl">–</div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val skel" id="mlWrM1"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val skel" id="mlM1N"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val skel" id="mlM1Pnl"></div></div>
         </div>
       </div>
       <div class="j-cmp-card">
         <h4><span class="dot rb"></span>Hold 30 นาที (M5)</h4>
         <div class="j-cmp-stats">
-          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val" id="mlWrM5">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val" id="mlM5N">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val" id="mlM5Pnl">–</div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val skel" id="mlWrM5"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val skel" id="mlM5N"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val skel" id="mlM5Pnl"></div></div>
         </div>
       </div>
     </div>
@@ -353,8 +353,8 @@
           </div>
         </div>
         <div class="ml-guide-chips">
-          <span class="mg-chip">เกตจริง ≥<b id="mlGuideGate">–</b></span>
-          <span class="mg-chip">จุดคุ้มทุน <b id="mlGuideBe">–</b></span>
+          <span class="mg-chip">เกตจริง ≥<b id="mlGuideGate" class="skel"></b></span>
+          <span class="mg-chip">จุดคุ้มทุน <b id="mlGuideBe" class="skel"></b></span>
           <span class="mg-chip mg-warn" id="mlGuideGap" style="display:none;"></span>
         </div>
       </div>
@@ -408,20 +408,20 @@
     <div class="meter-board">
       <div class="mb-cell c-wr">
         <div class="mb-lbl">Setup Winrate</div>
-        <div class="val" id="setWr">–</div>
-        <div class="mb-sub" id="setWrSub">–</div>
+        <div class="val skel" id="setWr"></div>
+        <div class="mb-sub skel" id="setWrSub"></div>
         <div class="mb-bar"><span class="mk"></span><i id="setWrBar" style="width:0%"></i></div>
       </div>
       <div class="mb-cell c-n">
         <div class="mb-lbl">Resolved / Pending</div>
-        <div class="val" id="setN">–</div>
-        <div class="mb-sub" id="setNsub">–</div>
+        <div class="val skel" id="setN"></div>
+        <div class="mb-sub skel" id="setNsub"></div>
         <div class="mb-bar"><i id="setNBar" style="width:0%"></i></div>
       </div>
       <div class="mb-cell c-ci">
         <div class="mb-lbl">Confidence (CI)</div>
-        <div class="val" id="setCi">–</div>
-        <div class="mb-sub">BE <b id="setBe">–</b> · Margin <b id="setMargin">–</b></div>
+        <div class="val skel" id="setCi"></div>
+        <div class="mb-sub">BE <b id="setBe" class="skel"></b> · Margin <b id="setMargin" class="skel"></b></div>
         <div class="mb-bar"><span class="mk"></span><i id="setCiBar" style="width:0%"></i></div>
       </div>
     </div>
@@ -429,17 +429,17 @@
       <div class="j-cmp-card">
         <h4><span class="dot ml"></span>Hold 15 นาที (M1)</h4>
         <div class="j-cmp-stats">
-          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val" id="setWrM1">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val" id="setM1N">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val" id="setM1Pnl">–</div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val skel" id="setWrM1"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val skel" id="setM1N"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val skel" id="setM1Pnl"></div></div>
         </div>
       </div>
       <div class="j-cmp-card">
         <h4><span class="dot rb"></span>Hold 30 นาที (M5)</h4>
         <div class="j-cmp-stats">
-          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val" id="setWrM5">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val" id="setM5N">–</div></div>
-          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val" id="setM5Pnl">–</div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Winrate</div><div class="cs-val skel" id="setWrM5"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">Trades</div><div class="cs-val skel" id="setM5N"></div></div>
+          <div class="j-cmp-stat"><div class="cs-lbl">P&L</div><div class="cs-val skel" id="setM5Pnl"></div></div>
         </div>
       </div>
     </div>

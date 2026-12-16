@@ -7,32 +7,31 @@ import { fetchJSON } from '../../shared/api/client.js';
 import { fmtMargin } from '../../shared/lib/formatSignal.js';
 import { fmtTime } from '../../shared/lib/formatTime.js';
 import { ensureMarkers } from '../../shared/lib/markersCache.js';
-import { renderStat } from '../../shared/ui/domText.js';
+import { elText, renderStat } from '../../shared/ui/domText.js';
 import { cfdCells, dirBadge } from '../../shared/lib/signalRows.js';
 
 async function refreshMlTab(){
   try{
     const s=await fetchJSON('/api/ml/stats');
     renderStat(document.getElementById('mlWr'),s.n_resolved?s.winrate+'%':'–',s.n_resolved?'cyan':'muted');
-    document.getElementById('mlWrSub').textContent=s.n_resolved?`[${s.ci_low}% – ${s.ci_high}%] (${s.wins}/${s.n_resolved})`:'';
-    document.getElementById('mlN').textContent=`${s.n_resolved} / ${s.n_pending}`;
-    document.getElementById('mlNsub').textContent=`ชนะ ${s.wins} / แพ้ ${s.losses}`;
-    document.getElementById('mlBe').textContent=s.breakeven+'%';
-    document.getElementById('mlMargin').textContent=s.n_resolved?fmtMargin(s.margin):'–';
-    document.getElementById('mlCi').textContent=s.n_resolved?`[${s.ci_low}%, ${s.ci_high}%]`:'–';
+    elText('mlWrSub',s.n_resolved?`[${s.ci_low}% – ${s.ci_high}%] (${s.wins}/${s.n_resolved})`:'');
+    elText('mlN',`${s.n_resolved} / ${s.n_pending}`);
+    elText('mlNsub',`ชนะ ${s.wins} / แพ้ ${s.losses}`);
+    elText('mlBe',s.breakeven+'%');
+    elText('mlMargin',s.n_resolved?fmtMargin(s.margin):'–');
+    elText('mlCi',s.n_resolved?`[${s.ci_low}%, ${s.ci_high}%]`:'–');
     renderMlGuide(s);
     const byTf=await fetchJSON('/api/ml/stats/by_timeframe');
     const t1=byTf['M1']||{}, t5=byTf['M5']||{};
-    const setWin=(id,v)=>{const el=document.getElementById(id);
-      if(v&&v.n_resolved){el.textContent=v.winrate+'%';} else {el.textContent='–';}};
+    const setWin=(id,v)=>elText(id,(v&&v.n_resolved)?v.winrate+'%':'–');
     setWin('mlWrM1',t1); setWin('mlWrM5',t5);
-    const setN=(id,v)=>{const el=document.getElementById(id);if(el) el.textContent=v&&v.n_resolved?v.n_resolved:'–';};
+    const setN=(id,v)=>elText(id,(v&&v.n_resolved)?v.n_resolved:'–');
     setN('mlM1N',t1); setN('mlM5N',t5);
     const cur=moneyReport?.settings?.currency||'THB';
-    const setPnl=(id,v)=>{const el=document.getElementById(id);
-      if(!el)return;
-      if(v&&v.n_resolved&&v.pnl_money!=null){el.textContent=(v.pnl_money>0?'+':'')+Number(v.pnl_money).toLocaleString('th-TH',{maximumFractionDigits:0})+' '+cur;}
-      else el.textContent='–';};
+    const setPnl=(id,v)=>{
+      if(!(v&&v.n_resolved&&v.pnl_money!=null)) return elText(id,'–');
+      elText(id,(v.pnl_money>0?'+':'')+Number(v.pnl_money).toLocaleString('th-TH',{maximumFractionDigits:0})+' '+cur);
+    };
     setPnl('mlM1Pnl',t1); setPnl('mlM5Pnl',t5);
   }catch(e){}
   try{
@@ -86,8 +85,6 @@ export { refreshMlTab, refreshMlRecentFeed };
 
 // C-8: คู่มือใช้งาน ML แบบ dynamic — เกตจริงจาก .env (แนบมากับ /api/ml/latest) + breakeven จาก payout
 async function renderMlGuide(stats){
-  const gateEl=document.getElementById('mlGuideGate');
-  if(!gateEl) return;
   let th=null;
   try{
     const latest=await fetchJSON('/api/ml/latest');
@@ -98,8 +95,8 @@ async function renderMlGuide(stats){
   const be=(stats&&stats.breakeven!=null)?Number(stats.breakeven):null;
   const gatePct=th!=null?Math.round(th*100):null;
   const hiPct=th!=null?Math.round(Math.min(th+0.10,0.95)*100):null;
-  gateEl.textContent=gatePct!=null?gatePct+'%':'–';
-  const beEl=document.getElementById('mlGuideBe'); if(beEl) beEl.textContent=be!=null?be+'%':'–';
+  elText('mlGuideGate',gatePct!=null?gatePct+'%':'–');
+  elText('mlGuideBe',be!=null?be+'%':'–');
   const hi=document.querySelector('#mlGuideHigh .mg-range span'); if(hi) hi.textContent=hiPct!=null?hiPct+'%':'–';
   const mid=document.querySelectorAll('#mlGuideMid .mg-range span');
   if(mid[0]) mid[0].textContent=gatePct!=null?gatePct+'%':'–';

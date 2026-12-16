@@ -7,7 +7,7 @@ import { fetchJSON } from '../../shared/api/client.js';
 import { fmtMargin } from '../../shared/lib/formatSignal.js';
 import { fmtTime } from '../../shared/lib/formatTime.js';
 import { ensureMarkers } from '../../shared/lib/markersCache.js';
-import { renderStat } from '../../shared/ui/domText.js';
+import { elText, renderStat } from '../../shared/ui/domText.js';
 import { cfdCells, dirBadge } from '../../shared/lib/signalRows.js';
 import { refreshTickTouchResearch } from './tickTouchResearch.js';
 
@@ -15,12 +15,12 @@ async function refreshSetupTab(){
   try{
     const s=await fetchJSON('/api/stats');
     renderStat(document.getElementById('setWr'),s.n_resolved?s.winrate+'%':'–',s.n_resolved?'blue':'muted');
-    document.getElementById('setWrSub').textContent=s.n_resolved?`[${s.ci_low}% – ${s.ci_high}%] (${s.wins}/${s.n_resolved})`:'';
-    document.getElementById('setN').textContent=`${s.n_resolved} / ${s.n_pending}`;
-    document.getElementById('setNsub').textContent=`ชนะ ${s.wins} / แพ้ ${s.losses}`;
-    document.getElementById('setBe').textContent=s.breakeven+'%';
-    document.getElementById('setMargin').textContent=s.n_resolved?fmtMargin(s.margin):'–';
-    document.getElementById('setCi').textContent=s.n_resolved?`[${s.ci_low}%, ${s.ci_high}%]`:'–';
+    elText('setWrSub',s.n_resolved?`[${s.ci_low}% – ${s.ci_high}%] (${s.wins}/${s.n_resolved})`:'');
+    elText('setN',`${s.n_resolved} / ${s.n_pending}`);
+    elText('setNsub',`ชนะ ${s.wins} / แพ้ ${s.losses}`);
+    elText('setBe',s.breakeven+'%');
+    elText('setMargin',s.n_resolved?fmtMargin(s.margin):'–');
+    elText('setCi',s.n_resolved?`[${s.ci_low}%, ${s.ci_high}%]`:'–');
     // C-8: meter bars — เติมตามค่าจริง + marker จุดคุ้มทุน (BE) บนแถบ WR/CI
     const setBar=(id,fill,mark)=>{const b=document.getElementById(id);if(!b)return;
       b.style.width=(fill!=null?Math.max(Math.min(fill,100),0):0)+'%';
@@ -34,16 +34,15 @@ async function refreshSetupTab(){
     setBar('setNBar',tot?Math.round((s.n_resolved||0)/tot*100):0);
     const byTf=await fetchJSON('/api/stats/by_timeframe');
     const t1=byTf['M1']||{}, t5=byTf['M5']||{};
-    const setWin=(id,v)=>{const el=document.getElementById(id);
-      if(v&&v.n_resolved){el.textContent=v.winrate+'%';} else {el.textContent='–';}};
+    const setWin=(id,v)=>elText(id,(v&&v.n_resolved)?v.winrate+'%':'–');
     setWin('setWrM1',t1); setWin('setWrM5',t5);
-    const setN=(id,v)=>{const el=document.getElementById(id);if(el) el.textContent=v&&v.n_resolved?v.n_resolved:'–';};
+    const setN=(id,v)=>elText(id,(v&&v.n_resolved)?v.n_resolved:'–');
     setN('setM1N',t1); setN('setM5N',t5);
     const cur=moneyReport?.settings?.currency||'THB';
-    const setPnl=(id,v)=>{const el=document.getElementById(id);
-      if(!el)return;
-      if(v&&v.n_resolved&&v.pnl_money!=null){el.textContent=(v.pnl_money>0?'+':'')+Number(v.pnl_money).toLocaleString('th-TH',{maximumFractionDigits:0})+' '+cur;}
-      else el.textContent='–';};
+    const setPnl=(id,v)=>{
+      if(!(v&&v.n_resolved&&v.pnl_money!=null)) return elText(id,'–');
+      elText(id,(v.pnl_money>0?'+':'')+Number(v.pnl_money).toLocaleString('th-TH',{maximumFractionDigits:0})+' '+cur);
+    };
     setPnl('setM1Pnl',t1); setPnl('setM5Pnl',t5);
   }catch(e){}
   try{

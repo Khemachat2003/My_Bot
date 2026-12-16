@@ -53,10 +53,19 @@ function renderSetupCard(s){
   const sym=s.symbol||'';
   const scorePct=Math.round((condPassed/Math.max(condTotal,1))*100);
   const scoreCls=tier==='FIRE'?'ok':(tier==='WATCH'?'wait':'none');
+  // Phase 2.3: SHADOW V2 chip — สถานะเกต V2 (shadow) จาก conditions_log._v2_gate (มีเฉพาะเมื่อระบบเปิดเกต)
+  const v2g=condLog&&condLog._v2_gate;
+  const v2pass=!!(v2g&&v2g.pass===true);
+  const v2fail=!!(v2g&&v2g.pass===false);
+  const trend=(condLog&&condLog._h1_trend)||'';
+  const trendIco=trend==='UP'?' ▲':(trend==='DOWN'?' ▼':'');
+  const v2chip=(v2pass||v2fail)
+    ? `<span class="v2-chip ${v2pass?'pass':'fail'}" title="Shadow V2: ${v2pass?'PASS':'FAIL'} · H1 trend ${trend||'–'}${v2g.shadow?' — shadow (ยังไม่บล็อกสัญญาณ)':''}">V2 ${v2pass?'✓':'✕'}${trendIco}</span>`
+    : '';
   return `<div class="guide-card ${tier}">
     <div class="guide-head">
       <span class="guide-tf">${_symShort(sym)||'XAUUSD'} · ${s.timeframe||'M5'}</span>
-      <span class="guide-score ${scoreCls}">${condPassed}/${condTotal}</span>
+      <span class="guide-head-right">${v2chip}<span class="guide-score ${scoreCls}">${condPassed}/${condTotal}</span></span>
     </div>
     <div class="guide-action ${tier}">${TIER_ACTION[tier]||'–'} <span class="${dirClass(s.direction)}">${biasTxt}</span>${imp?` · ${IMPORTANCE_TXT[imp]}`:''}</div>
     <ul class="guide-steps">${steps.join('')}</ul>

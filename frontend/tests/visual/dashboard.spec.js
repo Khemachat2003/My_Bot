@@ -56,12 +56,17 @@ for (const [vpName, viewport] of Object.entries(VIEWPORTS)) {
     for (const tab of TABS) {
       await openTab(page, tab, isMobile);
       await page.waitForTimeout(800);
-      await expect(page).toHaveScreenshot(`${vpName}-${tab}.png`);
+      // Phase 2.3: mask โซน canvas ของ lightweight-charts ก่อนเทียบ — canvas ของ LWC มี 2 สถานะ
+      // pixel-snap (แกนราคาเลื่อน 1px ตาม timing ระหว่าง session — ปัญหา A/B ที่จดใน WORKLOG ตั้งแต่ พ.ย.)
+      // pixel-perfect กับ canvas เป็นไปไม่ได้ → คุมความถูกต้องของกราฟที่ _probe.spec.js แทน
+      // (ตรวจว่า canvas วาดข้อมูลจริง + legend มีค่าราคา) ภาพ screenshot เหลือไว้ตรวจ UI รอบกราฟ
+      const chartMask = page.locator('#lwWrap, #equityChart, #equityFullChart');
+      await expect(page).toHaveScreenshot(`${vpName}-${tab}.png`, { mask: [chartMask] });
       // sub-tab ของแท็บรวม (Phase C-2) — ภาพเฉพาะ sub-tab ที่ 2 ขึ้นไป (อันแรกอยู่ในภาพหลักแล้ว)
       for (const sub of (SUBTABS[tab] || []).slice(1)) {
         await page.locator(`#tab-${tab} .subtab[data-subtab="${sub}"]`).click();
         await page.waitForTimeout(800);
-        await expect(page).toHaveScreenshot(`${vpName}-${tab}-${sub}.png`);
+        await expect(page).toHaveScreenshot(`${vpName}-${tab}-${sub}.png`, { mask: [chartMask] });
       }
     }
     // พับ/ขยาย section (แทน inline onclick) ต้องทำงานเหมือนเดิม — อยู่ sub-tab journal ของ tab-performance
