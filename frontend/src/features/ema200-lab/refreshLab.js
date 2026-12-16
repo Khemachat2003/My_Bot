@@ -135,10 +135,10 @@ async function refreshEma200Lab() {
   const statusQs = new URLSearchParams({ symbol: symbolForStatus, tf: tfForStatus }).toString();
 
   const tasks = await Promise.allSettled([
-    fetchJSON('/api/ema200-lab/status?' + statusQs),
-    fetchJSON('/api/ema200-lab/summary' + (baseQs ? '?' + baseQs : '')),
-    fetchJSON('/api/ema200-lab/profiles' + (profileQs ? '?' + profileQs : '')),
-    fetchJSON('/api/ema200-lab/events?limit=20' + (baseQs ? '&' + baseQs : '')),
+    fetchJSON('/api/ema200-lab/status?' + statusQs, 30000),
+    fetchJSON('/api/ema200-lab/summary' + (baseQs ? '?' + baseQs : ''), 30000),
+    fetchJSON('/api/ema200-lab/profiles' + (profileQs ? '?' + profileQs : ''), 30000),
+    fetchJSON('/api/ema200-lab/events?limit=20' + (baseQs ? '&' + baseQs : ''), 30000),
   ]);
   const [stRes, sumRes, profRes, evRes] = tasks;
 

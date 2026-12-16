@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from backend import setup_scorer as _sc
 from backend.db import connection as _conn
 from backend.db.stats import wilson_ci
 from backend.ema200_lab.backfill import build_bars_from_m1, load_m1_from_db
@@ -233,16 +234,18 @@ def _baseline_samples(tf: str, cfg: dict, db_path: str | None = None) -> dict:
         bars = build_bars_from_m1(m1, tf)
         if len(bars) <= label_h + 30:
             continue
-        ctx = prepare_context(bars, cfg)
-        df = ctx["bars"]
-        high = df["high"].to_numpy(dtype=float)
-        low = df["low"].to_numpy(dtype=float)
-        close = df["close"].to_numpy(dtype=float)
-        atr = ctx["atr"].to_numpy(dtype=float)
-        idx_ts = df.index
+        # baseline ใช้แค่ OHLC + ATR (ไม่ต้องคำนวณ EMA/RSI/ADX/BB ทั้งชุด — ประหยัด CPU)
+        atr_series = _sc._calc_atr(
+            bars["high"], bars["low"], bars["close"], int(cfg.get("atr_period", 14))
+        )
+        high = bars["high"].to_numpy(dtype=float)
+        low = bars["low"].to_numpy(dtype=float)
+        close = bars["close"].to_numpy(dtype=float)
+        atr = atr_series.to_numpy(dtype=float)
+        idx_ts = bars.index
         tf_min = tf_minutes(tf)
         rows = []
-        for i in range(20, len(df) - label_h, stride):
+        for i in range(20, len(bars) - label_h, stride):
             a = float(atr[i])
             c = float(close[i])
             if not np.isfinite(a) or a <= 0 or not np.isfinite(c):
