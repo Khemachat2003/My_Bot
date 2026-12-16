@@ -1,0 +1,12 @@
+{
+  "version": "tick_touch_research_v2",
+  "cooldown_min": 30,
+  "horizons_by_tf": {
+    "M1": [1, 2, 3, 5, 10, 15, 20, 30, 40],
+    "M5": [1, 2, 3, 5, 6, 10, 20, 40]
+  },
+  "primary_horizon_by_tf": {
+    "M1": 15,
+    "M5": 6
+  }
+}

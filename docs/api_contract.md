@@ -89,3 +89,13 @@
 | GET | `/api/ema200-lab/events` | `limit`(?200), `offset`, `tf`, `event_type`, `session`, `symbol`, `start`, `end`, `status`, `include_duplicates` | ????????????????????? + `profile_fit` (X/Y ???????????????????????????????????) |
 | GET | `/api/ema200-lab/events/{event_id}` | - | event + features (indicators/11-checklist) + outcomes + profile_fit |
 | GET | `/api/ema200-lab/export.csv` | filters ???????? events | ???? CSV (event fields + features + outcomes ??? horizon) |
+
+
+## อัปเดต 2026-12-16 (Phase 5 — time horizons / option & forex)
+| Method | Path | ข้อมูลเข้า | คืน (เพิ่มต่อท้าย) |
+|---|---|---|---|
+| GET | `/api/ema200-lab/horizons` | `tf?`, `event_type?`, `session?`, `symbol?`, `start?`, `end?`, `period=all`, `include_duplicates=false` | `rows` (tf×event_type×period×horizon: forex/option rate+CI+baseline+edge, MFE/MAE), `rescue` (primary แพ้→ถือสั้นกว่าชนะ), `horizons_by_tf`, `primary_horizon_by_tf` |
+| GET | `/api/ema200-lab/summary` | เดิม | rows เพิ่ม `horizon_min, option_win_rate, option_n, option_baseline_rate, option_baseline_n, option_edge_vs_baseline`; top-level เพิ่ม `horizons_by_tf, primary_horizon_by_tf` (field เดิมครบ) |
+| GET | `/api/ema200-lab/status` | เดิม | เพิ่ม `primary_horizon, primary_horizon_min` |
+| GET | `/api/ema200-lab/export.csv` | เดิม | ต่อคอลัมน์ต่อ horizon `h{h}_horizon_min, h{h}_close_price, h{h}_direction_win` |
+| GET | `/api/ticktouch/stats` | - | เพิ่ม `by_horizon`, `rescue`, `horizon_config`; `recent[]` เพิ่ม `tf, horizon_min` (field เดิมครบ) |

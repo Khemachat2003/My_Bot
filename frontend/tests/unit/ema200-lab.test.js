@@ -5,7 +5,9 @@ import {
   labelThai,
   renderEventDetail,
   renderEventRow,
+  renderHorizons,
   renderProfiles,
+  renderRescue,
   renderSummaryCards,
   summarizeCards,
   wilsonPct,
@@ -167,5 +169,126 @@ describe('renderEventRow / renderEventDetail', () => {
     expect(html).toContain('+1R_first');
     expect(html).toContain('5. ADX ≥ 20');
     expect(html).toContain('ADX (14)');
+  });
+  it('รายละเอียดแสดง horizon_min / option / close_price เมื่อมีข้อมูล v2', () => {
+    const html = renderEventDetail({
+      event: ev,
+      outcomes: [
+        {
+          horizon: 6,
+          horizon_min: 30,
+          close_price: 0.5361,
+          direction_win: 1,
+          mfe_atr: 1.1,
+          mae_atr: 0.4,
+          close_ret_atr: 0.7,
+          reclaimed: 0,
+          bars_to_reclaim: null,
+          first_touch: '+1R_first',
+        },
+      ],
+      features: [],
+      profile_fit: ev.profile_fit,
+    });
+    expect(html).toContain('H6 · 30 นาที');
+    expect(html).toContain('Option');
+    expect(html).toContain('ถูกทาง');
+    expect(html).toContain('0.53610');
+  });
+});
+
+describe('renderHorizons + renderRescue (เวลาถือ)', () => {
+  const data = {
+    period: 'all',
+    rows: [
+      {
+        tf: 'M5',
+        event_type: 'retest_hold_long',
+        period: 'all',
+        horizon: 1,
+        horizon_min: 5,
+        is_primary: false,
+        n: 40,
+        forex_wins: 20,
+        forex_rate: 50,
+        forex_baseline_rate: 48,
+        forex_edge_vs_baseline: 2,
+        option_wins: 22,
+        option_n: 40,
+        option_rate: 55,
+        option_baseline_rate: 50,
+        option_edge_vs_baseline: 5,
+        mean_mfe_atr: 1.2,
+        mean_mae_atr: 0.6,
+        little_data: false,
+      },
+      {
+        tf: 'M5',
+        event_type: 'retest_hold_long',
+        period: 'all',
+        horizon: 6,
+        horizon_min: 30,
+        is_primary: true,
+        n: 40,
+        forex_wins: 12,
+        forex_rate: 30,
+        forex_baseline_rate: 48,
+        forex_edge_vs_baseline: -18,
+        option_wins: 18,
+        option_n: 40,
+        option_rate: 45,
+        option_baseline_rate: 50,
+        option_edge_vs_baseline: -5,
+        mean_mfe_atr: 1.5,
+        mean_mae_atr: 1.1,
+        little_data: false,
+      },
+    ],
+    rescue: [
+      {
+        tf: 'M5',
+        event_type: 'retest_hold_long',
+        period: 'all',
+        primary_horizon: 6,
+        primary_horizon_min: 30,
+        n: 40,
+        primary_forex_wins: 12,
+        primary_forex_fail: 10,
+        primary_forex_timeout: 18,
+        primary_option_wins: 18,
+        primary_option_losses: 20,
+        shorter: [
+          {
+            horizon: 1,
+            horizon_min: 5,
+            forex_n: 10,
+            forex_rescued: 6,
+            forex_rescue_pct: 60,
+            option_n: 20,
+            option_rescued: 15,
+            option_rescue_pct: 75,
+          },
+        ],
+      },
+    ],
+  };
+  it('ตาราง horizon แสดง primary + option/forex + Δ', () => {
+    const html = renderHorizons(data, 'all');
+    expect(html).toContain('5 นาที');
+    expect(html).toContain('30 นาที');
+    expect(html).toContain('หลัก');
+    expect(html).toContain('55.00%');
+    expect(html).toContain('+5.00');
+    expect(html).toContain('lab-hz-primary');
+  });
+  it('rescue แสดงว่าถ้าหลักแพ้แล้วถือสั้นกว่าชนะเท่าไหร่', () => {
+    const html = renderRescue(data, 'all');
+    expect(html).toContain('หลัก 30 นาที');
+    expect(html).toContain('FAIL 10');
+    expect(html).toContain('ถือ 5 น. ชนะ 6/10 (60%)');
+    expect(html).toContain('ถือ 5 น. ถูกทิศ 15/20 (75%)');
+  });
+  it('period train/test กรองแถวตาม period', () => {
+    expect(renderHorizons({ rows: data.rows, rescue: [] }, 'test')).toContain('fp-state');
   });
 });

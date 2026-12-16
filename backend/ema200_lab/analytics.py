@@ -21,16 +21,23 @@ from backend import setup_scorer as _sc
 from backend.db import connection as _conn
 from backend.db.stats import wilson_ci
 from backend.ema200_lab.backfill import build_bars_from_m1, load_m1_from_db
-from backend.ema200_lab.config import load_config
+from backend.ema200_lab.config import (
+    horizons_for_tf,
+    load_config,
+    primary_horizon_for_tf,
+)
 from backend.ema200_lab.db import connect, init_ema200_lab_db
 from backend.ema200_lab.detector import prepare_context, tf_minutes
 from backend.market_hours import get_session
 
 _BASELINE_CACHE: dict[tuple, tuple[float, dict]] = {}
+_BASELINE_GROUP_CACHE: dict[tuple, tuple[float, tuple]] = {}
+_BARS_CACHE: dict[tuple, tuple[float, dict]] = {}
 _FIT_CACHE: dict[tuple, tuple[float, dict]] = {}
 _RESP_CACHE: dict[tuple, tuple[float, object]] = {}
 _RESP_TTL = 25.0
 _BASELINE_TTL = 300.0
+_BARS_TTL = 300.0
 _FIT_TTL = 300.0
 
 
@@ -215,37 +222,53 @@ def _split_info(times: list[pd.Timestamp], ratio: float) -> tuple[pd.Timestamp |
 
 
 # ── baseline: random/general-bar entry in same direction + period/session ────
-def _baseline_samples(tf: str, cfg: dict, db_path: str | None = None) -> dict:
-    path = _resolve_db_path(db_path)
+# แคช OHLC/ATR ต่อ (DB, TF) เพื่อให้เรียกหลาย horizon (1..40) ต่อครั้งได้เร็ว
+def _baseline_bars(path: str, tf: str, cfg: dict) -> dict:
     key = (path, tf, cfg.get("version"))
+    now = time.monotonic()
+    cached = _BARS_CACHE.get(key)
+    if cached and now - cached[0] < _BARS_TTL:
+        return cached[1]
+    out: dict = {}
+    for sym in list(cfg.get("symbols") or []):
+        m1 = load_m1_from_db(sym, db_path=path, exclude_forming=True)
+        if m1.empty:
+            continue
+        bars = build_bars_from_m1(m1, tf)
+        if len(bars) <= 30:
+            continue
+        atr_series = _sc._calc_atr(
+            bars["high"], bars["low"], bars["close"], int(cfg.get("atr_period", 14))
+        )
+        out[sym] = (
+            bars["high"].to_numpy(dtype=float),
+            bars["low"].to_numpy(dtype=float),
+            bars["close"].to_numpy(dtype=float),
+            atr_series.to_numpy(dtype=float),
+            bars.index,
+        )
+    _BARS_CACHE[key] = (now, out)
+    return out
+
+
+# คืนทั้ง 2 มุมมองต่อแท่งสุ่ม: forex (+1R ก่อน -1R ใน h แท่ง) และ option (ราคาปิด h ถูกทิศ)
+def _baseline_samples(tf: str, horizon: int, cfg: dict, db_path: str | None = None) -> dict:
+    path = _resolve_db_path(db_path)
+    h = max(1, int(horizon))
+    key = (path, tf, h, cfg.get("version"))
     now = time.monotonic()
     cached = _BASELINE_CACHE.get(key)
     if cached and now - cached[0] < _BASELINE_TTL:
         return cached[1]
-    label_h = int(cfg.get("label_horizon_bars", 20))
     r_atr = float(cfg.get("r_atr", 1.0))
     stride = max(1, int(cfg.get("baseline_stride_bars", 30)))
+    tf_min = tf_minutes(tf)
     out: dict = {}
-    symbols = list(cfg.get("symbols") or [])
-    for sym in symbols:
-        m1 = load_m1_from_db(sym, db_path=db_path, exclude_forming=True)
-        if m1.empty:
+    for sym, (high, low, close, atr, idx_ts) in _baseline_bars(path, tf, cfg).items():
+        if len(close) <= h + 30:
             continue
-        bars = build_bars_from_m1(m1, tf)
-        if len(bars) <= label_h + 30:
-            continue
-        # baseline ใช้แค่ OHLC + ATR (ไม่ต้องคำนวณ EMA/RSI/ADX/BB ทั้งชุด — ประหยัด CPU)
-        atr_series = _sc._calc_atr(
-            bars["high"], bars["low"], bars["close"], int(cfg.get("atr_period", 14))
-        )
-        high = bars["high"].to_numpy(dtype=float)
-        low = bars["low"].to_numpy(dtype=float)
-        close = bars["close"].to_numpy(dtype=float)
-        atr = atr_series.to_numpy(dtype=float)
-        idx_ts = bars.index
-        tf_min = tf_minutes(tf)
         rows = []
-        for i in range(20, len(bars) - label_h, stride):
+        for i in range(20, len(close) - h, stride):
             a = float(atr[i])
             c = float(close[i])
             if not np.isfinite(a) or a <= 0 or not np.isfinite(c):
@@ -254,13 +277,13 @@ def _baseline_samples(tf: str, cfg: dict, db_path: str | None = None) -> dict:
             dn_lvl = c - r_atr * a
             up_step = None
             dn_step = None
-            for step in range(1, label_h + 1):
+            for step in range(1, h + 1):
                 j = i + step
                 if up_step is None and high[j] >= up_lvl:
                     up_step = step
                 if dn_step is None and low[j] <= dn_lvl:
                     dn_step = step
-                if up_step is not None or dn_step is not None:
+                if up_step is not None and dn_step is not None:
                     break
             if up_step is None and dn_step is None:
                 call_ok = False
@@ -274,9 +297,19 @@ def _baseline_samples(tf: str, cfg: dict, db_path: str | None = None) -> dict:
             else:
                 call_ok = False
                 put_ok = True
+            c_h = float(close[i + h])
+            call_dir = c_h > c
+            put_dir = c_h < c
             close_t = idx_ts[i] + pd.Timedelta(minutes=tf_min)
             rows.append(
-                (float(close_t.timestamp()), _session_of(close_t.isoformat()), call_ok, put_ok)
+                (
+                    float(close_t.timestamp()),
+                    _session_of(close_t.isoformat()),
+                    call_ok,
+                    put_ok,
+                    call_dir,
+                    put_dir,
+                )
             )
         out[sym] = rows
     _BASELINE_CACHE[key] = (now, out)
@@ -293,7 +326,31 @@ def _baseline_for_group(
     period: str,
     start: str | None,
     end: str | None,
+    mode: str = "forex",
+    cfg: dict | None = None,
+    db_path: str | None = None,
+    horizon: int | None = None,
 ) -> tuple[float | None, int]:
+    gkey = None
+    if cfg is not None and horizon is not None:
+        gkey = (
+            _resolve_db_path(db_path),
+            tf,
+            horizon,
+            direction,
+            session,
+            split_ts.isoformat() if split_ts is not None else None,
+            period,
+            start,
+            end,
+            mode,
+            tuple(sorted(symbols)),
+            cfg.get("version"),
+        )
+        cached = _BASELINE_GROUP_CACHE.get(gkey)
+        now = time.monotonic()
+        if cached and now - cached[0] < _BASELINE_TTL:
+            return cached[1]
     start_ts = _parse_iso_ts(_utc_bound(start)).timestamp() if start else None
     end_bound = _utc_bound(end, end=True)
     end_ts = _parse_iso_ts(end_bound).timestamp() if end_bound else None
@@ -302,7 +359,7 @@ def _baseline_for_group(
     n = 0
     wins = 0
     for sym in symbols:
-        for t_epoch, sess, call_ok, put_ok in samples.get(sym, []):
+        for t_epoch, sess, call_ok, put_ok, call_dir, put_dir in samples.get(sym, []):
             if session and str(session).lower() != "all" and sess != session:
                 continue
             if start_ts is not None and t_epoch < start_ts:
@@ -314,11 +371,93 @@ def _baseline_for_group(
             if period == "test" and split_epoch is not None and t_epoch < split_epoch:
                 continue
             n += 1
-            if call_ok if use_call else put_ok:
+            if mode == "option":
+                ok = call_dir if use_call else put_dir
+            else:
+                ok = call_ok if use_call else put_ok
+            if ok:
                 wins += 1
     if n == 0:
+        out = (None, 0)
+    else:
+        out = (round(wins / n * 100, 2), n)
+    if gkey is not None:
+        _BASELINE_GROUP_CACHE[gkey] = (now, out)
+    return out
+
+
+def _baseline_weighted(
+    samples: dict,
+    symbols: list[str],
+    tf: str,
+    direction: str,
+    sessions: list[str],
+    split_ts: pd.Timestamp | None,
+    period: str,
+    start: str | None,
+    end: str | None,
+    mode: str,
+    cfg: dict | None = None,
+    db_path: str | None = None,
+    horizon: int | None = None,
+) -> tuple[float | None, int]:
+    total_n = 0
+    weighted = 0.0
+    for sess in sessions or [None]:
+        rate, n = _baseline_for_group(
+            samples,
+            symbols,
+            tf,
+            direction,
+            sess,
+            split_ts,
+            period,
+            start,
+            end,
+            mode=mode,
+            cfg=cfg,
+            db_path=db_path,
+            horizon=horizon,
+        )
+        if rate is not None and n:
+            weighted += rate * n
+            total_n += n
+    if total_n == 0:
         return None, 0
-    return round(wins / n * 100, 2), n
+    return round(weighted / total_n, 2), total_n
+
+
+def _outcomes_for_events(
+    path: str,
+    rows: list[dict],
+    horizons: list[int],
+    primary_only_cfg: dict | None = None,
+) -> dict[int, dict[int, dict]]:
+    """โหลด outcomes ของ event ids ที่ระบุ (chunked เลี่ยง SQLite variable limit)."""
+    if not rows or not horizons:
+        return {}
+    init_ema200_lab_db(path)
+    conn = connect(path)
+    out: dict[int, dict[int, dict]] = {}
+    try:
+        ids = [int(r["id"]) for r in rows]
+        hz = sorted({int(h) for h in horizons})
+        hph = ",".join(["?"] * len(hz))
+        for i in range(0, len(ids), 350):
+            chunk = ids[i : i + 350]
+            ph = ",".join(["?"] * len(chunk))
+            res = conn.execute(
+                "SELECT event_id, horizon, horizon_min, close_price, direction_win, "
+                "mfe_atr, mae_atr, close_ret_atr, reclaimed, bars_to_reclaim, first_touch "
+                f"FROM ema200_event_outcomes WHERE event_id IN ({ph}) AND horizon IN ({hph})",
+                chunk + hz,
+            ).fetchall()
+            for rr in res:
+                eid = int(rr["event_id"])
+                out.setdefault(eid, {})[int(rr["horizon"])] = dict(rr)
+    finally:
+        conn.close()
+    return out
 
 
 # ── profile fit (train 70% success group only, n_success >= min_group_n) ─────
@@ -460,12 +599,18 @@ def get_summary(
     if cached and now - cached[0] < _RESP_TTL:
         return cached[1]  # type: ignore[return-value]
 
-    label_h = int(cfg.get("label_horizon_bars", 20))
+    legacy_label_h = int(cfg.get("label_horizon_bars", 20))
     ratio = float(cfg.get("train_ratio", 0.7))
     min_n = int(cfg.get("min_group_n", 30))
+    base_result = {
+        "generated_at": _now_iso(),
+        "params_version": cfg.get("version"),
+        "label_horizon_bars": legacy_label_h,
+        "horizons_by_tf": cfg.get("horizons_by_tf") or {},
+        "primary_horizon_by_tf": cfg.get("primary_horizon_by_tf") or {},
+    }
     rows = _query_events(
         db_path=path,
-        with_outcome_horizon=label_h,
         tf=tf,
         event_type=None,
         symbol=symbol,
@@ -476,15 +621,26 @@ def get_summary(
     )
     rows = _attach_session_and_filter(rows, session)
     if not rows:
-        result = {
-            "generated_at": _now_iso(),
-            "params_version": cfg.get("version"),
-            "label_horizon_bars": label_h,
-            "split_time_utc": None,
-            "rows": [],
-        }
+        result = dict(
+            base_result,
+            split_time_utc=None,
+            rows=[],
+        )
         _RESP_CACHE[cache_key] = (now, result)
         return result
+
+    # attach outcome at each row's primary horizon (M1=15 แท่ง/นาที, M5=6 แท่ง=30 นาที)
+    tfs_present = sorted({str(r.get("tf") or "M5").upper() for r in rows})
+    hz_union = sorted({h for t in tfs_present for h in horizons_for_tf(cfg, t)})
+    outcomes = _outcomes_for_events(path, rows, hz_union)
+    for r in rows:
+        ph = primary_horizon_for_tf(cfg, str(r.get("tf") or "M5").upper())
+        r["_primary_h"] = ph
+        o = outcomes.get(int(r["id"]), {}).get(ph, {})
+        r["mfe_atr"] = o.get("mfe_atr")
+        r["mae_atr"] = o.get("mae_atr")
+        r["close_ret_atr"] = o.get("close_ret_atr")
+        r["direction_win"] = o.get("direction_win")
 
     times = [_parse_iso_ts(r["bar_time_utc"]) for r in rows]
     split_ts, cut_idx = _split_info(times, ratio)
@@ -507,41 +663,46 @@ def get_summary(
             gk = (r["event_type"], r["tf"], r["session"], period)
             groups.setdefault(gk, []).append(r)
 
-    samples_by_tf: dict[str, dict] = {}
+    samples_by_key: dict[tuple[str, int], dict] = {}
     out_rows = []
     for (etype, group_tf, sess, period), grp in sorted(groups.items()):
+        primary_h = primary_horizon_for_tf(cfg, group_tf)
+        tf_min = tf_minutes(group_tf)
         n = len(grp)
         n_success = sum(1 for r in grp if r["_success"] is True)
         rate = round(n_success / n * 100, 2) if n else 0.0
         ci_low, ci_high = wilson_ci(n_success, n)
         labels: dict[str, int] = {}
         mfes, maes = [], []
+        dir_vals = []
         for r in grp:
             lab = r.get("label") or "pending"
             labels[lab] = labels.get(lab, 0) + 1
             mfes.append(r.get("mfe_atr"))
             maes.append(r.get("mae_atr"))
+            if r.get("direction_win") is not None:
+                dir_vals.append(int(r.get("direction_win")))
         mfe_s = _stats_dict(mfes)
         mae_s = _stats_dict(maes)
-        # baseline samples for this tf
-        if group_tf not in samples_by_tf:
+        opt_n = len(dir_vals)
+        opt_wins = sum(1 for v in dir_vals if v == 1)
+        opt_rate = round(opt_wins / opt_n * 100, 2) if opt_n else None
+        # baseline samples for (tf, primary horizon)
+        if (group_tf, primary_h) not in samples_by_key:
             try:
-                samples_by_tf[group_tf] = _baseline_samples(group_tf, cfg, db_path=path)
+                samples_by_key[(group_tf, primary_h)] = _baseline_samples(
+                    group_tf, primary_h, cfg, db_path=path
+                )
             except Exception:
-                samples_by_tf[group_tf] = {}
-        samples = samples_by_tf[group_tf]
+                samples_by_key[(group_tf, primary_h)] = {}
+        samples = samples_by_key[(group_tf, primary_h)]
         syms = sorted({r["symbol"] for r in grp})
         direction = grp[0].get("direction") or "CALL"
         base_rate, base_n = _baseline_for_group(
-            samples,
-            syms,
-            group_tf,
-            direction,
-            sess,
-            split_ts,
-            period,
-            start,
-            end,
+            samples, syms, group_tf, direction, sess, split_ts, period, start, end, mode="forex"
+        )
+        base_opt_rate, base_opt_n = _baseline_for_group(
+            samples, syms, group_tf, direction, sess, split_ts, period, start, end, mode="option"
         )
         out_rows.append(
             {
@@ -556,7 +717,8 @@ def get_summary(
                 "ci_high": ci_high,
                 "little_data": n < min_n,
                 "labels": labels,
-                "horizon": label_h,
+                "horizon": primary_h,
+                "horizon_min": primary_h * tf_min,
                 "mean_mfe_atr": mfe_s["mean"],
                 "median_mfe_atr": mfe_s["median"],
                 "mean_mae_atr": mae_s["mean"],
@@ -564,19 +726,26 @@ def get_summary(
                 "baseline_rate": base_rate,
                 "baseline_n": base_n,
                 "edge_vs_baseline": (round(rate - base_rate, 2) if base_rate is not None else None),
+                "option_win_rate": opt_rate,
+                "option_n": opt_n,
+                "option_baseline_rate": base_opt_rate,
+                "option_baseline_n": base_opt_n,
+                "option_edge_vs_baseline": (
+                    round(opt_rate - base_opt_rate, 2)
+                    if opt_rate is not None and base_opt_rate is not None
+                    else None
+                ),
                 "split_time_utc": split_ts.isoformat() if split_ts is not None else None,
             }
         )
 
-    result = {
-        "generated_at": _now_iso(),
-        "params_version": cfg.get("version"),
-        "label_horizon_bars": label_h,
-        "split_time_utc": split_ts.isoformat() if split_ts is not None else None,
-        "periods": periods,
-        "baseline_kind": "random_entry_+1R_before_-1R",
-        "rows": out_rows,
-    }
+    result = dict(
+        base_result,
+        split_time_utc=split_ts.isoformat() if split_ts is not None else None,
+        periods=periods,
+        baseline_kind="random_entry_+1R_before_-1R",
+        rows=out_rows,
+    )
     _RESP_CACHE[cache_key] = (now, result)
     return result
 
@@ -833,14 +1002,18 @@ def get_event_detail(
         outcomes = [
             dict(r)
             for r in conn.execute(
-                "SELECT horizon, mfe_atr, mae_atr, close_ret_atr, reclaimed, bars_to_reclaim, "
-                "first_touch FROM ema200_event_outcomes WHERE event_id = ? ORDER BY horizon",
+                "SELECT horizon, horizon_min, close_price, direction_win, mfe_atr, mae_atr, "
+                "close_ret_atr, reclaimed, bars_to_reclaim, first_touch "
+                "FROM ema200_event_outcomes WHERE event_id = ? ORDER BY horizon",
                 (int(event_id),),
             ).fetchall()
         ]
     finally:
         conn.close()
     event["session"] = _session_of(event["bar_time_utc"])
+    ph = primary_horizon_for_tf(cfg, str(event.get("tf") or "M5").upper())
+    event["primary_horizon"] = ph
+    event["primary_horizon_min"] = ph * tf_minutes(str(event.get("tf") or "M5").upper())
     fit = profile_fit_for_event(event, cfg, db_path=db_path)
     return {
         "event": event,
@@ -864,10 +1037,13 @@ def get_status(
     cached = _RESP_CACHE.get(cache_key)
     if cached and now - cached[0] < 10.0:
         return cached[1]  # type: ignore[return-value]
+    primary_h = primary_horizon_for_tf(cfg, tf)
     result = {
         "generated_at": _now_iso(),
         "symbol": symbol,
         "tf": tf,
+        "primary_horizon": primary_h,
+        "primary_horizon_min": primary_h * tf_minutes(tf),
         "above_ema200": None,
         "price": None,
         "ema200": None,
@@ -921,7 +1097,7 @@ def get_status(
         result["pending_events"] = len(pending_rows)
         if pending_rows:
             r = pending_rows[0]
-            needed = max(int(h) for h in (cfg.get("horizons") or [40]))
+            needed = max(int(h) for h in horizons_for_tf(cfg, tf))
             tf_min = tf_minutes(tf)
             event_close = _parse_iso_ts(r["bar_time_utc"])
             elapsed_bars = int(
@@ -938,6 +1114,278 @@ def get_status(
             }
     except Exception:
         pass
+    _RESP_CACHE[cache_key] = (now, result)
+    return result
+
+
+_OUT_FIELDS = (
+    "horizon_min",
+    "close_price",
+    "direction_win",
+    "mfe_atr",
+    "mae_atr",
+    "close_ret_atr",
+    "reclaimed",
+    "bars_to_reclaim",
+    "first_touch",
+)
+
+
+def get_horizons(
+    tf: str | None = None,
+    event_type: str | None = None,
+    session: str | None = None,
+    symbol: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    period: str = "all",
+    include_duplicates: bool = False,
+    cfg: dict | None = None,
+    db_path: str | None = None,
+) -> dict:
+    """วิเคราะห์เวลาถือ: ต่อ event type x TF x horizon (แท่ง/นาที) ทั้งโหมด Option และ Forex.
+
+    Option = direction_win (ราคาปิด h ถูกทิศ) / Forex = first_touch +1R_first ก่อน -1R_first.
+    rescue = ถ้าถือครบ primary horizon แล้วแพ้ แต่ถือสั้นกว่า (1/2/3/5/10...) กลับชนะกี่ครั้ง.
+    """
+    cfg = cfg or load_config()
+    path = _resolve_db_path(db_path)
+    period = (period or "all").lower()
+    cache_key = (
+        "horizons",
+        path,
+        tf,
+        event_type,
+        session,
+        symbol,
+        start,
+        end,
+        period,
+        include_duplicates,
+        cfg.get("version"),
+    )
+    now = time.monotonic()
+    cached = _RESP_CACHE.get(cache_key)
+    if cached and now - cached[0] < _RESP_TTL:
+        return cached[1]  # type: ignore[return-value]
+    ratio = float(cfg.get("train_ratio", 0.7))
+    min_n = int(cfg.get("min_group_n", 30))
+    rows = _query_events(
+        db_path=path,
+        tf=tf,
+        event_type=event_type,
+        symbol=symbol,
+        start=start,
+        end=end,
+        status="resolved",
+        include_duplicates=include_duplicates,
+    )
+    rows = _attach_session_and_filter(rows, session)
+    rows.sort(key=lambda r: r["bar_time_utc"])
+    times = [_parse_iso_ts(r["bar_time_utc"]) for r in rows]
+    split_ts, cut_idx = _split_info(times, ratio)
+    for i, r in enumerate(rows):
+        if split_ts is not None:
+            r["_period"] = "train" if times[i] < split_ts else "test"
+        else:
+            r["_period"] = "all"
+    periods = ["all"] + (["train", "test"] if split_ts is not None else [])
+
+    tfs_present = sorted({str(r.get("tf") or "M5").upper() for r in rows})
+    all_h = sorted({h for t in tfs_present for h in horizons_for_tf(cfg, t)})
+    outcomes = _outcomes_for_events(path, rows, all_h)
+
+    grouped: dict[tuple[str, str, str], list[dict]] = {}
+    for per in periods:
+        for r in rows:
+            if per != "all" and r["_period"] != per:
+                continue
+            key = (str(r.get("tf") or "M5").upper(), r["event_type"], per)
+            grouped.setdefault(key, []).append(r)
+
+    out_rows: list[dict] = []
+    rescue: list[dict] = []
+    samples_cache: dict[tuple[str, int], dict] = {}
+    for (group_tf, etype, per), grp in sorted(grouped.items()):
+        if period in ("train", "test") and per != period:
+            continue
+        hz_list = horizons_for_tf(cfg, group_tf)
+        primary_h = primary_horizon_for_tf(cfg, group_tf)
+        tf_min = tf_minutes(group_tf)
+        syms = sorted({r["symbol"] for r in grp})
+        direction = grp[0].get("direction") or "CALL"
+        sessions = sorted({r["session"] for r in grp})
+        for h in hz_list:
+            os_h = []
+            for r in grp:
+                o = outcomes.get(int(r["id"]), {}).get(h)
+                if o:
+                    os_h.append(o)
+            n = len(os_h)
+            if not n:
+                continue
+            ft_wins = sum(1 for o in os_h if o.get("first_touch") == "+1R_first")
+            ft_rate = round(ft_wins / n * 100, 2)
+            ft_lo, ft_hi = wilson_ci(ft_wins, n)
+            dir_vals = [int(o["direction_win"]) for o in os_h if o.get("direction_win") is not None]
+            dir_wins = sum(1 for v in dir_vals if v == 1)
+            dir_n = len(dir_vals)
+            opt_rate = round(dir_wins / dir_n * 100, 2) if dir_n else None
+            if dir_n:
+                opt_lo, opt_hi = wilson_ci(dir_wins, dir_n)
+            else:
+                opt_lo = opt_hi = None
+            if (group_tf, h) not in samples_cache:
+                try:
+                    samples_cache[(group_tf, h)] = _baseline_samples(group_tf, h, cfg, db_path=path)
+                except Exception:
+                    samples_cache[(group_tf, h)] = {}
+            samples = samples_cache[(group_tf, h)]
+            base_ft, base_ft_n = _baseline_weighted(
+                samples,
+                syms,
+                group_tf,
+                direction,
+                sessions,
+                split_ts,
+                per,
+                start,
+                end,
+                "forex",
+                cfg=cfg,
+                db_path=path,
+                horizon=h,
+            )
+            base_opt, base_opt_n = _baseline_weighted(
+                samples,
+                syms,
+                group_tf,
+                direction,
+                sessions,
+                split_ts,
+                per,
+                start,
+                end,
+                "option",
+                cfg=cfg,
+                db_path=path,
+                horizon=h,
+            )
+            mfe_s = _stats_dict([o.get("mfe_atr") for o in os_h])
+            mae_s = _stats_dict([o.get("mae_atr") for o in os_h])
+            close_s = _stats_dict([o.get("close_ret_atr") for o in os_h])
+            out_rows.append(
+                {
+                    "tf": group_tf,
+                    "event_type": etype,
+                    "period": per,
+                    "horizon": h,
+                    "horizon_min": h * tf_min,
+                    "is_primary": h == primary_h,
+                    "n": n,
+                    "forex_wins": ft_wins,
+                    "forex_rate": ft_rate,
+                    "forex_ci_low": ft_lo,
+                    "forex_ci_high": ft_hi,
+                    "forex_baseline_rate": base_ft,
+                    "forex_baseline_n": base_ft_n,
+                    "forex_edge_vs_baseline": (
+                        round(ft_rate - base_ft, 2) if base_ft is not None else None
+                    ),
+                    "option_wins": dir_wins,
+                    "option_losses": dir_n - dir_wins,
+                    "option_ties": n - dir_n,
+                    "option_n": dir_n,
+                    "option_rate": opt_rate,
+                    "option_ci_low": opt_lo,
+                    "option_ci_high": opt_hi,
+                    "option_baseline_rate": base_opt,
+                    "option_baseline_n": base_opt_n,
+                    "option_edge_vs_baseline": (
+                        round(opt_rate - base_opt, 2)
+                        if opt_rate is not None and base_opt is not None
+                        else None
+                    ),
+                    "mean_mfe_atr": mfe_s["mean"],
+                    "median_mfe_atr": mfe_s["median"],
+                    "mean_mae_atr": mae_s["mean"],
+                    "median_mae_atr": mae_s["median"],
+                    "mean_close_ret_atr": close_s["mean"],
+                    "median_close_ret_atr": close_s["median"],
+                    "little_data": n < min_n,
+                }
+            )
+        # rescue: primary horizon fail -> shorter horizon win
+        primary_pairs = []
+        for r in grp:
+            o = outcomes.get(int(r["id"]), {}).get(primary_h)
+            if o:
+                primary_pairs.append((r, o))
+        pf_fail = [r for r, o in primary_pairs if o.get("first_touch") == "-1R_first"]
+        pf_timeout = [r for r, o in primary_pairs if o.get("first_touch") == "timeout"]
+        opt_loss = [
+            r
+            for r, o in primary_pairs
+            if o.get("direction_win") is not None and int(o["direction_win"]) == 0
+        ]
+        shorter = []
+        for h in hz_list:
+            if h >= primary_h:
+                continue
+            pf_h = [o for r in pf_fail if (o := outcomes.get(int(r["id"]), {}).get(h))]
+            pf_win = sum(1 for o in pf_h if o.get("first_touch") == "+1R_first")
+            ol_h = [o for r in opt_loss if (o := outcomes.get(int(r["id"]), {}).get(h))]
+            ol_win = sum(
+                1
+                for o in ol_h
+                if o.get("direction_win") is not None and int(o["direction_win"]) == 1
+            )
+            shorter.append(
+                {
+                    "horizon": h,
+                    "horizon_min": h * tf_min,
+                    "forex_n": len(pf_h),
+                    "forex_rescued": pf_win,
+                    "forex_rescue_pct": (round(pf_win / len(pf_h) * 100, 2) if pf_h else None),
+                    "option_n": len(ol_h),
+                    "option_rescued": ol_win,
+                    "option_rescue_pct": (round(ol_win / len(ol_h) * 100, 2) if ol_h else None),
+                }
+            )
+        rescue.append(
+            {
+                "tf": group_tf,
+                "event_type": etype,
+                "period": per,
+                "primary_horizon": primary_h,
+                "primary_horizon_min": primary_h * tf_min,
+                "n": len(primary_pairs),
+                "primary_forex_wins": sum(
+                    1 for _, o in primary_pairs if o.get("first_touch") == "+1R_first"
+                ),
+                "primary_forex_fail": len(pf_fail),
+                "primary_forex_timeout": len(pf_timeout),
+                "primary_option_wins": sum(
+                    1
+                    for _, o in primary_pairs
+                    if o.get("direction_win") is not None and int(o["direction_win"]) == 1
+                ),
+                "primary_option_losses": len(opt_loss),
+                "shorter": shorter,
+            }
+        )
+
+    result = {
+        "generated_at": _now_iso(),
+        "params_version": cfg.get("version"),
+        "periods": periods,
+        "period": period,
+        "horizons_by_tf": cfg.get("horizons_by_tf") or {},
+        "primary_horizon_by_tf": cfg.get("primary_horizon_by_tf") or {},
+        "split_time_utc": split_ts.isoformat() if split_ts is not None else None,
+        "rows": out_rows,
+        "rescue": rescue,
+    }
     _RESP_CACHE[cache_key] = (now, result)
     return result
 
@@ -975,8 +1423,9 @@ def export_csv(
             "WHERE kind IN ('indicator','checklist')"
         ).fetchall()
         out_rows = conn.execute(
-            "SELECT event_id, horizon, mfe_atr, mae_atr, close_ret_atr, reclaimed, "
-            "bars_to_reclaim, first_touch FROM ema200_event_outcomes"
+            "SELECT event_id, horizon, horizon_min, close_price, direction_win, "
+            "mfe_atr, mae_atr, close_ret_atr, reclaimed, bars_to_reclaim, first_touch "
+            "FROM ema200_event_outcomes"
         ).fetchall()
     finally:
         conn.close()
@@ -1023,14 +1472,7 @@ def export_csv(
     ]
     out_cols = []
     for h in horizons:
-        for field in (
-            "mfe_atr",
-            "mae_atr",
-            "close_ret_atr",
-            "reclaimed",
-            "bars_to_reclaim",
-            "first_touch",
-        ):
+        for field in _OUT_FIELDS:
             out_cols.append(f"h{h}_{field}")
     writer.writerow(base_cols + [f"f_{k}" for k in feat_cols] + out_cols)
     for r in rows:
@@ -1040,14 +1482,7 @@ def export_csv(
         ovals = []
         for h in horizons:
             oh = outcomes.get(eid, {}).get(h, {})
-            for field in (
-                "mfe_atr",
-                "mae_atr",
-                "close_ret_atr",
-                "reclaimed",
-                "bars_to_reclaim",
-                "first_touch",
-            ):
+            for field in _OUT_FIELDS:
                 ovals.append(oh.get(field))
         writer.writerow(base + fvals + ovals)
     return "\ufeff" + buf.getvalue()

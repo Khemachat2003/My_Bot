@@ -1,6 +1,15 @@
 // refreshLab.js — EMA200 Lab (Phase 3): status, summary, profiles, recent events, CSV
 import { fetchJSON } from '../../shared/api/client.js';
-import { eventLabel, labelThai, renderEventDetail, renderEventRow, renderProfiles, renderSummaryCards } from './render.js';
+import {
+  eventLabel,
+  labelThai,
+  renderEventDetail,
+  renderEventRow,
+  renderHorizons,
+  renderProfiles,
+  renderRescue,
+  renderSummaryCards,
+} from './render.js';
 
 let _bound = false;
 let _activeDetailId = null;
@@ -137,10 +146,11 @@ async function refreshEma200Lab() {
   const tasks = await Promise.allSettled([
     fetchJSON('/api/ema200-lab/status?' + statusQs, 30000),
     fetchJSON('/api/ema200-lab/summary' + (baseQs ? '?' + baseQs : ''), 30000),
+    fetchJSON('/api/ema200-lab/horizons' + (profileQs ? '?' + profileQs : ''), 30000),
     fetchJSON('/api/ema200-lab/profiles' + (profileQs ? '?' + profileQs : ''), 30000),
     fetchJSON('/api/ema200-lab/events?limit=20' + (baseQs ? '&' + baseQs : ''), 30000),
   ]);
-  const [stRes, sumRes, profRes, evRes] = tasks;
+  const [stRes, sumRes, hzRes, profRes, evRes] = tasks;
 
   if (stRes.status === 'fulfilled') _statusHtml(stRes.value);
 
@@ -151,12 +161,40 @@ async function refreshEma200Lab() {
       summaryEl.innerHTML = renderSummaryCards(data.rows || [], f.period);
       const note = document.getElementById('labSplitNote');
       if (note) {
+        const pr = data.primary_horizon_by_tf || {};
+        const prTxt = Object.keys(pr).length
+          ? Object.entries(pr)
+              .map(([k, v]) => `${k} ${v} แท่ง`)
+              .join(' · ')
+          : `horizon ${data.label_horizon_bars || 20} แท่ง`;
         note.textContent = data.split_time_utc
-          ? `แบ่งเวลา Train 70% / Test 30% ณ ${String(data.split_time_utc).replace('T', ' ').slice(0, 16)} UTC · ผล MFE/MAE วัดที่ horizon ${data.label_horizon_bars || 20} แท่ง`
-          : `ยังไม่มีข้อมูลพอแบ่งช่วงเวลา`;
+          ? `แบ่งเวลา Train 70% / Test 30% ณ ${String(data.split_time_utc).replace('T', ' ').slice(0, 16)} UTC · ผล MFE/MAE วัดที่ primary horizon (${prTxt})`
+          : 'ยังไม่มีข้อมูลพอแบ่งช่วงเวลา';
       }
     } else {
       summaryEl.innerHTML = '<div class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลดสรุปไม่สำเร็จ</strong><p>ระบบจะลองใหม่ในรอบ refresh ถัดไป</p></div>';
+    }
+  }
+
+  const hzEl = document.getElementById('labHorizons');
+  const rescueEl = document.getElementById('labRescue');
+  if (hzEl || rescueEl) {
+    if (hzRes.status === 'fulfilled') {
+      const hz = hzRes.value;
+      if (hzEl) hzEl.innerHTML = renderHorizons(hz, f.period);
+      if (rescueEl) rescueEl.innerHTML = renderRescue(hz, f.period);
+      const hzNote = document.getElementById('labHorizonNote');
+      if (hzNote) {
+        const cfgPr = hz.primary_horizon_by_tf || {};
+        hzNote.textContent = Object.keys(cfgPr).length
+          ? Object.entries(cfgPr)
+              .map(([k, v]) => `${k}=${v} แท่ง`)
+              .join(' · ') + ` · ${f.tf === 'all' ? 'ทุก TF' : f.tf}`
+          : `${f.tf === 'all' ? 'ทุก TF' : f.tf}`;
+      }
+    } else {
+      if (hzEl) hzEl.innerHTML = '<div class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลดผลตามเวลาถือไม่สำเร็จ</strong><p>ระบบจะลองใหม่ในรอบ refresh ถัดไป</p></div>';
+      if (rescueEl) rescueEl.innerHTML = '';
     }
   }
 

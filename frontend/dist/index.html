@@ -12,7 +12,7 @@
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
 <!-- CSS + JS ทั้งหมดอยู่ใน src/ (แยกตาม feature) — แผนที่ไฟล์: frontend/AGENTS.md / docs/code_map.md -->
-  <script type="module" crossorigin src="/static/dist/assets/main-DKQhx54w.js"></script>
+  <script type="module" crossorigin src="/static/dist/assets/main-MIExWE2J.js"></script>
   <link rel="modulepreload" crossorigin href="/static/dist/assets/accordion-lPIx2ay6.js">
   <link rel="stylesheet" crossorigin href="/static/dist/assets/accordion-v9ViEM8Z.css">
 </head>
@@ -613,6 +613,16 @@
     <div class="lab-summary" id="labSummary"></div>
   </section>
 
+  <!-- B2) holding-time horizons: option (fixed expiry) + forex (+1R/-1R) + rescue -->
+  <section class="lab-section">
+    <div class="lab-section-head">
+      <h3><span class="ph"></span>เวลาถือ — Option &amp; Forex <span class="lab-head-sub" id="labHorizonNote">–</span></h3>
+      <span class="lab-note">M1 จบหลัก 15 นาที · M5 จบหลัก 30 นาที (ดู horizon สั้นกว่าเทียบด้วย)</span>
+    </div>
+    <div id="labRescue"></div>
+    <div id="labHorizons"></div>
+  </section>
+
   <!-- C) indicator profiles -->
   <section class="lab-section">
     <div class="lab-section-head">
@@ -926,6 +936,14 @@
         </h3>
         <div class="tt-cards" id="ttCaseCards">
           <div class="empty" style="grid-column:1/-1;">ยังไม่มีข้อมูล research</div>
+        </div>
+        <h4 class="tt-h">ผลตามเวลาถือ <span>M1 หลัก 15 นาที · M5 หลัก 30 นาที — ดูว่าแพ้ตอนหลักแต่ถือสั้นกว่าแล้วชนะไหม</span></h4>
+        <div id="ttRescue" style="margin-bottom:10px;"></div>
+        <div class="tbl-wrap" style="max-height:230px;overflow-y:auto;margin-bottom:12px;">
+          <table id="ttHorizonTable" class="tbl-cards" style="font-size:11px;">
+            <thead><tr><th>TF</th><th>เวลาถือ</th><th>n</th><th>W / L</th><th>WR</th></tr></thead>
+            <tbody></tbody>
+          </table>
         </div>
         <div class="tt-cols">
           <div>

@@ -1,5 +1,5 @@
 {
-  "version": "ema200_lab_v1",
+  "version": "ema200_lab_v2",
   "live_enabled": true,
   "retest_signal_enabled": false,
   "symbols": [
@@ -23,7 +23,14 @@
   "trend_min_bars": 20,
   "touch_tol_atr": 0.10,
   "confirm_max_bars": 3,
-  "horizons": [5, 10, 20, 40],
+  "horizons_by_tf": {
+    "M1": [1, 2, 3, 5, 10, 15, 20, 30, 40],
+    "M5": [1, 2, 3, 5, 6, 10, 20, 40]
+  },
+  "primary_horizon_by_tf": {
+    "M1": 15,
+    "M5": 6
+  },
   "r_atr": 1.0,
   "fake_window_bars": 10,
   "cont_atr": 1.0,

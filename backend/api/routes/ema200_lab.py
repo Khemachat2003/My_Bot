@@ -101,6 +101,30 @@ def get_lab_event_detail(event_id: int, _auth=Depends(require_auth)):
     return detail
 
 
+@router.get("/api/ema200-lab/horizons")
+def get_lab_horizons(
+    tf: str | None = Query(None),
+    event_type: str | None = Query(None),
+    session: str | None = Query(None),
+    symbol: str | None = Query(None),
+    start: str | None = Query(None),
+    end: str | None = Query(None),
+    period: str = Query("all"),
+    include_duplicates: bool = Query(False),
+    _auth=Depends(require_auth),
+):
+    return analytics.get_horizons(
+        tf=tf,
+        event_type=event_type,
+        session=session,
+        symbol=symbol,
+        start=start,
+        end=end,
+        period=period,
+        include_duplicates=include_duplicates,
+    )
+
+
 @router.get("/api/ema200-lab/export.csv")
 def export_lab_csv(
     tf: str | None = Query(None),

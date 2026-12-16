@@ -80,3 +80,39 @@
   - `setup_feed._resolve_pending_signals` ?? resolve ?? WIN/LOSE/DRAW ??? mirror ?? `trade_journal` ??????; executor (`/api/signals`) ????????????????? SETUP ????
 - ???????: ???? `EMA200_LAB_SIGNAL_ENABLED=1` ?? `.env` (VPS) ???? restart container/supervisor ? ??????????? `0` ????????????
 - ?????? flag: ???????????????????/Telegram/MT5 ??????? (test ??????)
+
+
+## Phase 5 (2026-12-16) — config v2: horizons ราย TF + โหมด Option & Forex + rescue
+
+config `backend/ema200_lab/config.json` version `ema200_lab_v2`:
+- `horizons_by_tf`: M1 `[1,2,3,5,10,15,20,30,40]` แท่ง (=นาที) · M5 `[1,2,3,5,6,10,20,40]` แท่ง (=5,10,15,25,30,50,100,200 นาที)
+- `primary_horizon_by_tf`: **M1=15 แท่ง (15 นาที)** · **M5=6 แท่ง (30 นาที)** — ใช้เป็น label success/fail/timeout และ true/false break
+- legacy override: ถ้า config มี `horizons` + `label_horizon_bars` โดยตรง จะใช้ค่านั้น (เทสต์ Phase 2 เดิมยังผ่าน)
+- break fake window ถูกจำกัดไม่ให้เกิน primary horizon ของ TF (`min(fake_window_bars, label_h)`)
+
+`ema200_event_outcomes` เพิ่มคอลัมน์:
+- `horizon_min` = horizon (แท่ง) × ความยาว TF (นาที)
+- `close_price` = ราคาปิด ณ แท่ง horizon นั้น
+- `direction_win` = 1/0/None: ราคาปิด h ถูกทิศ (CALL > entry, PUT < entry) = ผลโหมด **Option (fixed expiry)**
+- `first_touch` (+1R_first/-1R_first/timeout) + MFE/MAE/close_ret_atr = ผลโหมด **Forex (TP/SL 1R)**
+
+Tracker (`tracker.py`):
+- `python -m backend.ema200_lab.tracker --all` → resolve/recompute ทุก event (ไม่เฉพาะ pending) เติมคอลัมน์ใหม่
+- live observer เรียก `update_pending_live` ตามเดิม
+
+Analytics/API:
+- `get_summary` ใช้ primary horizon ต่อ TF + เพิ่มฟิลด์ต่อท้าย: `horizon_min, option_win_rate, option_n, option_baseline_rate, option_baseline_n, option_edge_vs_baseline` (baseline คำนวณทั้งโหมด forex/option ที่ horizon เดียวกัน)
+- **ใหม่** `GET /api/ema200-lab/horizons` (`tf, event_type, session, symbol, start, end, period, include_duplicates`):
+  - `rows`: ต่อ `tf × event_type × period × horizon` → `horizon_min, is_primary, n, forex_wins/rate/ci/baseline/edge, option_wins/losses/ties/rate/ci/baseline/edge, mean/median MFE/MAE/close_ret, little_data`
+  - `rescue`: ต่อ `tf × event_type × period` → `primary_horizon(_min), primary_forex_wins/fail/timeout, primary_option_wins/losses, shorter:[{horizon, horizon_min, forex_rescued/forex_rescue_pct, option_rescued/option_rescue_pct}]`
+    — ตอบคำถาม "ถ้าถือ 15/30 นาทีแล้วแพ้ แต่ถือ 1/2/3/5/10 นาทีแล้วชนะไหม"
+  - baseline ใช้แท่งสุ่ม stride 30 คำนวณ causal, cache OHLC/ATR ต่อ (DB,TF) + cache ต่อ (horizon, session, period, mode) 300 วิ
+- `get_status`: `needed_bars` ใช้ max horizon ของ TF นั้น + เพิ่ม `primary_horizon, primary_horizon_min`
+- `get_event_detail`: outcomes มี `horizon_min, close_price, direction_win` + event มี `primary_horizon(_min)`
+- CSV: ต่อคอลัมน์ต่อ horizon: `h{h}_horizon_min, h{h}_close_price, h{h}_direction_win` (คอลัมน์เดิมคงอยู่)
+- Frontend: section "เวลาถือ — Option & Forex" (ตาราง horizon + rescue), event detail แสดงนาที/Option/Close, summary note ระบุ primary horizon ต่อ TF
+
+การรันบน VPS หลัง deploy:
+```bash
+docker exec xauusd-bot python -m backend.ema200_lab.tracker --all
+```

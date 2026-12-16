@@ -36,6 +36,26 @@ def live_enabled(cfg: dict | None = None) -> bool:
     return bool(cfg.get("live_enabled", True))
 
 
+def horizons_for_tf(cfg: dict, tf: str) -> list[int]:
+    # legacy override: config ที่ยังระบุ "horizons" + "label_horizon_bars" ตรง ๆ
+    if cfg.get("horizons"):
+        return sorted({int(x) for x in cfg["horizons"] if int(x) > 0})
+    key = str(tf or "").upper()
+    by_tf = cfg.get("horizons_by_tf") or {}
+    raw = by_tf.get(key) or [5, 10, 20, 40]
+    return sorted({int(x) for x in raw if int(x) > 0})
+
+
+def primary_horizon_for_tf(cfg: dict, tf: str) -> int:
+    if cfg.get("horizons"):
+        return int(cfg.get("label_horizon_bars", 20))
+    key = str(tf or "").upper()
+    by_tf = cfg.get("primary_horizon_by_tf") or {}
+    if key in by_tf and by_tf[key]:
+        return int(by_tf[key])
+    return int(cfg.get("label_horizon_bars", 20))
+
+
 def signal_enabled(cfg: dict | None = None) -> bool:
     """Phase 4 feature flag (default OFF): ส่ง retest_hold เข้าท่อ setup_signals เดิม.
 

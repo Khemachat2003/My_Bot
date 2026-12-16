@@ -176,6 +176,19 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_ttl_symbol_time ON tick_touch_log(symbol, signal_time);
         CREATE INDEX IF NOT EXISTS idx_ttl_result ON tick_touch_log(result);
 
+        -- TICK TOUCH RESEARCH OUTCOMES (multi-horizon ตามเวลาถือ: 1/2/3/5/10/15/20/30/40 นาที) ---
+        CREATE TABLE IF NOT EXISTS tick_touch_outcomes (
+            log_id INTEGER NOT NULL,
+            horizon_min INTEGER NOT NULL,
+            exit_price REAL,
+            result TEXT,                       -- WIN / LOSE / DRAW
+            exit_time TEXT,
+            src TEXT,                          -- live / backfill
+            PRIMARY KEY (log_id, horizon_min),
+            FOREIGN KEY (log_id) REFERENCES tick_touch_log(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tto_log ON tick_touch_outcomes(log_id);
+
         -- MODEL REGISTRY (ติดตาม version โมเดล ใช้ A/B เปรียบเทียบ) -----------
         CREATE TABLE IF NOT EXISTS model_registry (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -214,6 +227,14 @@ def init_db() -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(setup_signals)").fetchall()}
     if "timeframe" not in cols:
         conn.execute("ALTER TABLE setup_signals ADD COLUMN timeframe TEXT DEFAULT 'M1'")
+
+    # Migration: Tick Touch Research multi-TF/time-horizon (config tick_touch_config.json)
+    ttl_cols = {r["name"] for r in conn.execute("PRAGMA table_info(tick_touch_log)").fetchall()}
+    if "tf" not in ttl_cols:
+        conn.execute("ALTER TABLE tick_touch_log ADD COLUMN tf TEXT NOT NULL DEFAULT 'M1'")
+    if "params_version" not in ttl_cols:
+        conn.execute("ALTER TABLE tick_touch_log ADD COLUMN params_version TEXT")
+    conn.commit()
     if "score" not in cols:
         conn.execute("ALTER TABLE setup_signals ADD COLUMN score INTEGER")
     if "total" not in cols:

@@ -43,6 +43,33 @@ async function refreshTickTouchResearch(){
           </div>`
         :'<div class="empty" style="grid-column:1/-1;">ยังไม่มีข้อมูล research — รอราคาแตะ EMA200</div>';
     }
+    // Horizon outcomes — เวลาถือ (M1=15m / M5=30m primary) + rescue
+    const hzBody=document.querySelector('#ttHorizonTable tbody');
+    if(hzBody){
+      const hzRows=(s.by_horizon||[]).filter(r=>Number(r.n)>0);
+      hzBody.innerHTML=hzRows.length?hzRows.map(r=>`
+        <tr>
+          <td><b>${r.tf}</b>${r.is_primary?' <span class="tt-chip">หลัก</span>':''}</td>
+          <td class="mono">${r.horizon_min} นาที</td>
+          <td class="mono mdl-dim">${r.n}</td>
+          <td class="mono mdl-dim">${r.wins} / ${r.losses}${r.draws?` (+${r.draws}D)`:''}</td>
+          <td><b style="color:var(--${wrColor(r.wr,60,50)})">${r.wr}%</b></td>
+        </tr>`).join(''):'<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:12px;">ยังไม่มีผลตามเวลาถือ — รอ recompute/resolve</td></tr>';
+    }
+    const rescueEl=document.getElementById('ttRescue');
+    if(rescueEl){
+      const rc=(s.rescue||[]).filter(x=>Number(x.n)>0);
+      rescueEl.innerHTML=rc.length?rc.map(r=>{
+        const short=(r.shorter||[]).filter(sh=>sh.n>0).map(sh=>
+          `ถือ ${sh.horizon_min} น. ชนะ ${sh.rescue_wins}/${sh.n}${sh.rescue_pct!=null?` (${sh.rescue_pct}%)`:''}`
+        ).join(' · ');
+        return `<div class="tt-rescue-row">
+          <b>${r.tf} · หลัก ${r.primary_horizon_min} นาที</b>
+          <span class="mono mdl-dim">WIN ${r.wins} / LOSE ${r.losses}${r.draws?` / DRAW ${r.draws}`:''}</span>
+          ${short?`<div class="mdl-dim" style="font-size:11px;margin-top:2px;">ถ้าหลักแพ้ (${r.losses} ไม้) → ${short}</div>`:''}
+        </div>`;
+      }).join(''):'';
+    }
     // Condition vote table — WR เป็นแถบเทียบกัน
     const condBody=document.querySelector('#ttCondTable tbody');
     if(condBody){

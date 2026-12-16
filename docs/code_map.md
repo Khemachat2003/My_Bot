@@ -50,7 +50,8 @@
 | auth dashboard | `api.py` (require_auth/session) | **⛔ ห้ามแตะโดยไม่ถาม** · `tests/test_api_session.py` |
 | ตาราง/SQL | `db.py` (ตารางกลาง), `setup_db.py` (Setup) | `tests/test_db_*.py` |
 | EMA200 Lab research observer | `backend/ema200_lab/` (`detector.py`, `backfill.py`, `tracker.py`, `analytics.py`, `live.py`, `db.py`, `config.json`) | `docs/ema200_lab.md` ? `tests/test_ema200_lab*.py` (??????? logic ????) |
-| ราคา/Deriv WS | `data_feed/deriv_feed.py` | `tests/test_deriv_feed.py` |
+
+| Tick Touch Research (เวลาถือ M1=15m/M5=30m+rescue) | `backend/tick_touch_config.json`, `backend/tick_touch_config.py`, `backend/tick_touch_research.py`, `backend/db/tick_touch.py` | `docs/tick_touch_research.md` · `tests/test_time_horizons.py` · hook research-only ใน `setup_feed.py:_check_tick_touch/_resolve_pending_signals` || ราคา/Deriv WS | `data_feed/deriv_feed.py` | `tests/test_deriv_feed.py` |
 | เวลาตลาด/fallback symbol | `market_hours.py` | `tests/test_market_hours.py` |
 | Telegram | `telegram.py` | `tests/test_telegram.py` |
 | อินดิเคเตอร์ (สูตรเทรด) | `indicators.py` | **⛔ logic เทรด — ถามก่อน** · `tests/test_indicators.py` |

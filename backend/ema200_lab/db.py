@@ -80,6 +80,9 @@ def init_ema200_lab_db(db_path: str | Path | None = None) -> None:
             CREATE TABLE IF NOT EXISTS ema200_event_outcomes (
                 event_id INTEGER NOT NULL,
                 horizon INTEGER NOT NULL,
+                horizon_min INTEGER,
+                close_price REAL,
+                direction_win INTEGER,
                 mfe_atr REAL,
                 mae_atr REAL,
                 close_ret_atr REAL,
@@ -101,8 +104,14 @@ def init_ema200_lab_db(db_path: str | Path | None = None) -> None:
         out_cols = {
             r["name"] for r in conn.execute("PRAGMA table_info(ema200_event_outcomes)").fetchall()
         }
-        if "params_version" not in out_cols:
-            conn.execute("ALTER TABLE ema200_event_outcomes ADD COLUMN params_version TEXT")
+        for col, typ in (
+            ("params_version", "TEXT"),
+            ("horizon_min", "INTEGER"),
+            ("close_price", "REAL"),
+            ("direction_win", "INTEGER"),
+        ):
+            if col not in out_cols:
+                conn.execute(f"ALTER TABLE ema200_event_outcomes ADD COLUMN {col} {typ}")
         conn.commit()
     finally:
         conn.close()
@@ -321,13 +330,17 @@ def save_outcomes_batch(
         for event_id, outcomes, label, label_params_version, resolved_at in results:
             conn.executemany(
                 "INSERT OR REPLACE INTO ema200_event_outcomes "
-                "(event_id, horizon, mfe_atr, mae_atr, close_ret_atr, reclaimed, "
-                " bars_to_reclaim, first_touch, params_version, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "(event_id, horizon, horizon_min, close_price, direction_win, "
+                " mfe_atr, mae_atr, close_ret_atr, reclaimed, bars_to_reclaim, "
+                " first_touch, params_version, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
                     (
                         event_id,
                         int(o["horizon"]),
+                        o.get("horizon_min"),
+                        o.get("close_price"),
+                        None if o.get("direction_win") is None else int(o.get("direction_win")),
                         o.get("mfe_atr"),
                         o.get("mae_atr"),
                         o.get("close_ret_atr"),

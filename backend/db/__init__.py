@@ -99,11 +99,16 @@ from backend.db.stats import (  # noqa: F401
     wilson_ci,
 )
 from backend.db.tick_touch import (  # noqa: F401
+    fetch_all_tick_touch,
     fetch_last_tick_touch,
     fetch_pending_tick_touch,
+    fetch_tick_touch_active,
+    fetch_tick_touch_outcomes,
     fetch_tick_touch_stats,
     insert_tick_touch_log,
+    update_tick_touch_primary,
     update_tick_touch_result,
+    upsert_tick_touch_outcome,
 )
 from backend.db.trades import (  # noqa: F401
     compute_journal_stats,

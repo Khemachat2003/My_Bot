@@ -89,10 +89,12 @@ function summarizeCards(rows, period = 'all') {
         mfeSum: 0,
         mfeN: 0,
         sessions: new Set(),
+        horizonMin: null,
       };
     }
     const acc = byType[r.event_type].periods[key];
     acc.n += Number(r.n) || 0;
+    if (r.horizon_min != null) acc.horizonMin = Number(r.horizon_min);
     acc.n_success += Number(r.n_success) || 0;
     if (r.baseline_rate != null && r.baseline_n) {
       acc.baseWins += (Number(r.baseline_rate) / 100) * Number(r.baseline_n);
@@ -129,6 +131,7 @@ function summarizeCards(rows, period = 'all') {
       baseline_rate: cur.baseN ? Math.round((cur.baseWins / cur.baseN) * 10000) / 100 : null,
       baseline_n: cur.baseN,
       edge_vs_baseline: cur.baseN ? Math.round((rate - (cur.baseWins / cur.baseN) * 100) * 100) / 100 : null,
+      horizon_min: cur.horizonMin,
       train: tr ? { n: tr.n, success_rate: Math.round((tr.n_success / tr.n) * 10000) / 100 } : null,
       test: te ? { n: te.n, success_rate: Math.round((te.n_success / te.n) * 10000) / 100 } : null,
     });
@@ -170,7 +173,7 @@ function renderSummaryCards(rows, period = 'all') {
           <i class="lab-ci-pt" style="left:${c.success_rate}%"></i>
           <i class="lab-ci-span" style="left:${left}%;width:${ciWidth}%"></i>
         </div>
-        <div class="lab-sum-ci fp-num">CI ${c.ci_low}–${c.ci_high}% · MFE เฉลี่ย ${_fmt(c.mean_mfe_atr)} ATR</div>
+        <div class="lab-sum-ci fp-num">CI ${c.ci_low}–${c.ci_high}% · MFE เฉลี่ย ${_fmt(c.mean_mfe_atr)} ATR${c.horizon_min != null ? ` · หลัก ${c.horizon_min} นาที` : ''}</div>
         <div class="lab-sum-foot fp-num"><span>${tr}</span><span>${te}</span></div>
         <div class="lab-sum-foot fp-num"><span>${base}</span></div>
       </div>`;
@@ -276,10 +279,12 @@ function renderEventDetail(detail) {
     ? outcomes
         .map(
           (o) => `<div class="lab-out-cell">
-            <b>H${o.horizon}</b>
+            <b>H${o.horizon}${o.horizon_min != null ? ` · ${o.horizon_min} นาที` : ''}</b>
             <span>MFE <em class="fp-num">${_fmt(o.mfe_atr)}</em> ATR</span>
             <span>MAE <em class="fp-num">${_fmt(o.mae_atr)}</em> ATR</span>
             <span>CloseRet <em class="fp-num">${_fmt(o.close_ret_atr)}</em></span>
+            ${o.direction_win != null ? `<span>Option <em>${Number(o.direction_win) === 1 ? 'ถูกทาง' : 'ผิดทาง'}</em></span>` : ''}
+            ${o.close_price != null ? `<span>Close <em class="fp-num">${_fmt(o.close_price, 5)}</em></span>` : ''}
             <span>Reclaimed <em class="fp-num">${o.reclaimed ? 'ใช่' : 'ไม่'}</em></span>
             <span>First touch <em>${_esc(o.first_touch || '–')}</em></span>
           </div>`,
@@ -299,6 +304,85 @@ function renderEventDetail(detail) {
     <div class="lab-det-block"><h4>ตัวชี้วัดอื่น ๆ</h4><div class="lab-det-inds">${indHtml}</div></div>`;
 }
 
+// เวลาถือ: ต่อ event type × TF × horizon — Option (ปิดถูกทิศ) + Forex (+1R ก่อน -1R)
+function renderHorizons(data, period = 'all') {
+  const rows = (data && data.rows) || [];
+  const sel = period === 'train' || period === 'test' ? period : 'all';
+  const list = rows.filter((r) => (r.period || 'all') === sel);
+  if (!list.length) {
+    return '<div class="fp-state"><i class="ti ti-clock"></i><strong>ยังไม่มีผลตามเวลาถือ</strong><p>รอ tracker ประเมินผลครบ horizon</p></div>';
+  }
+  const order = { retest_hold_long: 0, retest_hold_short: 1, break_down: 2, break_up: 3 };
+  const sorted = list.slice().sort((a, b) => {
+    if (a.tf !== b.tf) return String(a.tf).localeCompare(String(b.tf));
+    const d = (order[a.event_type] ?? 9) - (order[b.event_type] ?? 9);
+    if (d !== 0) return d;
+    return Number(a.horizon) - Number(b.horizon);
+  });
+  const pct = (v) => (v == null ? '–' : `${Number(v).toFixed(2)}%`);
+  const edge = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`);
+  const body = sorted
+    .map((r) => {
+      const pr = r.is_primary
+        ? ' <span class="fp-badge">หลัก</span>'
+        : '';
+      const little = r.little_data ? ' <span class="fp-badge warn">ข้อมูลน้อย</span>' : '';
+      return `<tr data-hz="${_esc(r.tf)}-${_esc(r.event_type)}-${_esc(r.horizon)}"${r.is_primary ? ' class="lab-hz-primary"' : ''}>
+        <td><b class="mdl-key">${_esc(r.tf)}</b></td>
+        <td>${_esc(eventLabel(r.event_type))}</td>
+        <td class="fp-num">${_esc(r.horizon_min)} นาที <small>(H${_esc(r.horizon)})</small>${pr}</td>
+        <td class="fp-num"><b>${pct(r.option_rate)}</b> <small>${_esc(r.option_wins ?? 0)}/${_esc(r.option_n ?? 0)}</small><br><small class="mdl-dim">Base ${pct(r.option_baseline_rate)} · Δ ${edge(r.option_edge_vs_baseline)}</small></td>
+        <td class="fp-num"><b>${pct(r.forex_rate)}</b> <small>${_esc(r.forex_wins ?? 0)}/${_esc(r.n ?? 0)}</small><br><small class="mdl-dim">Base ${pct(r.forex_baseline_rate)} · Δ ${edge(r.forex_edge_vs_baseline)}</small></td>
+        <td class="fp-num">${_fmt(r.mean_mfe_atr)} / ${_fmt(r.mean_mae_atr)}</td>
+        <td>${little || '–'}</td>
+      </tr>`;
+    })
+    .join('');
+  return `<div class="tbl-wrap" style="overflow-x:auto;">
+    <table class="tbl-cards lab-hz-table" style="font-size:11px;">
+      <thead><tr><th>TF</th><th>ชนิด</th><th>เวลาถือ</th><th>Option (ปิดถูกทิศ)</th><th>Forex (+1R ก่อน -1R)</th><th>MFE / MAE (ATR)</th><th>หมายเหตุ</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderRescue(data, period = 'all') {
+  const rows = (data && data.rescue) || [];
+  const sel = period === 'train' || period === 'test' ? period : 'all';
+  const list = rows.filter((r) => (r.period || 'all') === sel);
+  if (!list.length) return '';
+  const lines = list
+    .map((r) => {
+      const short = r.shorter || [];
+      const forexTxt = short.length
+        ? short
+            .map(
+              (s) =>
+                `ถือ ${s.horizon_min} น. ชนะ ${s.forex_rescued}/${s.forex_n}${s.forex_rescue_pct != null ? ` (${s.forex_rescue_pct}%)` : ''}`,
+            )
+            .join(' · ')
+        : 'ไม่มี horizon สั้นกว่า';
+      const optTxt = short.length
+        ? short
+            .map(
+              (s) =>
+                `ถือ ${s.horizon_min} น. ถูกทิศ ${s.option_rescued}/${s.option_n}${s.option_rescue_pct != null ? ` (${s.option_rescue_pct}%)` : ''}`,
+            )
+            .join(' · ')
+        : '–';
+      return `<div class="lab-rescue-row" data-rescue="${_esc(r.tf)}-${_esc(r.event_type)}">
+        <div><b>${_esc(r.tf)} · ${_esc(eventLabel(r.event_type))}</b>
+          <span class="fp-badge">หลัก ${_esc(r.primary_horizon_min)} นาที</span>
+          <small class="mdl-dim"> Forex: WIN ${_esc(r.primary_forex_wins)} · FAIL ${_esc(r.primary_forex_fail)} · TIMEOUT ${_esc(r.primary_forex_timeout)} · Option: ถูก ${_esc(r.primary_option_wins)} · ผิด ${_esc(r.primary_option_losses)}</small>
+        </div>
+        <div class="lab-note">ถ้าหลัก Forex แพ้ (${_esc(r.primary_forex_fail)} ไม้) → ${_esc(forexTxt)}</div>
+        <div class="lab-note">ถ้าหลัก Option ผิดทาง (${_esc(r.primary_option_losses)} ไม้) → ${_esc(optTxt)}</div>
+      </div>`;
+    })
+    .join('');
+  return `<div class="lab-rescue">${lines}</div>`;
+}
+
 export {
   EVENT_DESC,
   EVENT_TH,
@@ -308,7 +392,9 @@ export {
   labelThai,
   renderEventDetail,
   renderEventRow,
+  renderHorizons,
   renderProfiles,
+  renderRescue,
   renderSummaryCards,
   summarizeCards,
   wilsonPct,

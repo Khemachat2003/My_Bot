@@ -341,12 +341,19 @@ class SetupFeedEngine:
                 return
 
             last = db.fetch_last_tick_touch(self.symbol)
+            from backend.tick_touch_config import (
+                cooldown_minutes,
+                primary_minutes_for_tf,
+            )
+
             if last:
                 sig_time = pd.to_datetime(last["signal_time"])
-                if (now - sig_time).total_seconds() < 1800:
+                if (now - sig_time).total_seconds() < cooldown_minutes() * 60:
                     return
 
-            hold_min = 30
+            # research: M1 (buffer เป็นแท่ง 1 นาที) → จบหลัก 15 นาที; config กำหนดต่อ TF
+            tf_label = "M1"
+            hold_min = primary_minutes_for_tf(None, tf_label)
             target_time = (now + pd.Timedelta(minutes=hold_min)).isoformat()
             from backend.setup_scorer import score_setup
 
@@ -372,6 +379,7 @@ class SetupFeedEngine:
                 target_time=target_time,
                 conditions_json=json.dumps(result.conditions_log, ensure_ascii=False, default=str),
                 passed_count=result.conditions_passed,
+                tf=tf_label,
             )
             print(
                 f"[SetupFeed:{self.symbol}] 🔬 RESEARCH [{touch_case}] {direction} → "
@@ -467,33 +475,12 @@ class SetupFeedEngine:
         except Exception:
             pass
 
-        # 🔬 Research: สรุปผล tick_touch_log (เงียบๆ ไม่ส่ง Telegram)
+        # 🔬 Research: สรุปผล tick_touch_log ตามเวลาถือ (เงียบๆ ไม่ส่ง Telegram)
+        # primary = M1 15 นาที / M5 30 นาที + เก็บ horizon สั้น/ยาวใน tick_touch_outcomes
         try:
-            pending_research = db.fetch_pending_tick_touch(self.symbol)
-            for row in pending_research:
-                sig_time = pd.to_datetime(row["signal_time"])
-                elapsed_min = (now - sig_time).total_seconds() / 60.0
-                if elapsed_min < row["horizon_min"]:
-                    continue
-                exit_price = self.last_price
-                entry_price = row["entry_price"]
-                if row["direction"] == "CALL":
-                    res = (
-                        "WIN"
-                        if exit_price > entry_price
-                        else ("LOSE" if exit_price < entry_price else "DRAW")
-                    )
-                else:
-                    res = (
-                        "WIN"
-                        if exit_price < entry_price
-                        else ("LOSE" if exit_price > entry_price else "DRAW")
-                    )
-                db.update_tick_touch_result(row["id"], exit_price, res, now.isoformat())
-                print(
-                    f"[SetupFeed:{self.symbol}] 🔬 Research #{row['id']} "
-                    f"[{row['touch_case']}] → {res}"
-                )
+            from backend.tick_touch_research import resolve_live
+
+            resolve_live(self.symbol, self.last_price, now)
         except Exception:
             pass
 

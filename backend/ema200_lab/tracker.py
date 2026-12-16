@@ -18,13 +18,14 @@ import numpy as np
 import pandas as pd
 
 from backend.ema200_lab.backfill import build_bars_from_m1, load_m1_from_db
-from backend.ema200_lab.config import load_config
+from backend.ema200_lab.config import horizons_for_tf, load_config, primary_horizon_for_tf
 from backend.ema200_lab.db import (
+    fetch_all_events,
     fetch_pending_events,
     init_ema200_lab_db,
     save_outcomes_batch,
 )
-from backend.ema200_lab.detector import prepare_context
+from backend.ema200_lab.detector import prepare_context, tf_minutes
 
 
 def _event_index(bars: pd.DataFrame, event: dict) -> int | None:
@@ -103,9 +104,12 @@ def compute_outcomes(
     i = _event_index(df, event)
     if i is None:
         return None
-    horizons = [int(h) for h in (cfg.get("horizons") or [5, 10, 20, 40])]
-    label_h = int(cfg.get("label_horizon_bars", 20))
-    needed = max(max(horizons), label_h)
+    tf_label = str(event.get("tf") or "M5").upper()
+    horizons = horizons_for_tf(cfg, tf_label)
+    label_h = primary_horizon_for_tf(cfg, tf_label)
+    # fake window ต้องไม่ยืดเกินกรอบหลักของ TF นั้น (M5 หลัก 6 แท่ง = 30 นาที)
+    fake_window = min(int(cfg.get("fake_window_bars", 10)), label_h)
+    needed = max(max(horizons), label_h, fake_window)
     if i + needed >= len(df):
         return None
 
@@ -124,8 +128,8 @@ def compute_outcomes(
     sign = 1 if direction == "CALL" else -1
     event_type = str(event.get("event_type") or "")
     r_atr = float(cfg.get("r_atr", 1.0))
-    fake_window = int(cfg.get("fake_window_bars", 10))
     cont_atr = float(cfg.get("cont_atr", 1.0))
+    tf_min = tf_minutes(tf_label)
 
     original_side = "above" if event_type in ("retest_hold_long", "break_down") else "below"
     # first reclaim step relative to original side of EMA200 (future bars only)
@@ -157,9 +161,15 @@ def compute_outcomes(
             first_touch = winner
         else:
             first_touch = "timeout"
+        close_h = float(close[i + h])
+        diff_h = close_h - entry
+        dir_win = None if diff_h == 0 else (1 if sign * diff_h > 0 else 0)
         outcomes.append(
             {
                 "horizon": h,
+                "horizon_min": int(tf_min * h),
+                "close_price": round(close_h, 8),
+                "direction_win": dir_win,
                 "mfe_atr": round(mfe, 6),
                 "mae_atr": round(mae, 6),
                 "close_ret_atr": round(close_ret, 6),
@@ -196,11 +206,15 @@ def resolve_events(
     tf: str | None = None,
     cfg: dict | None = None,
     verbose: bool = True,
+    all_events: bool = False,
 ) -> dict:
-    """แก้ pending events ทั้งหมดใน DB (idempotent; รันซ้ำได้)."""
+    """แก้ pending events (หรือทั้งหมดเมื่อ all_events=True) ใน DB — idempotent; รันซ้ำได้."""
     cfg = cfg or load_config()
     init_ema200_lab_db(db_path)
-    pending = fetch_pending_events(db_path=db_path, symbol=symbol, tf=tf)
+    if all_events:
+        pending = fetch_all_events(db_path=db_path, symbol=symbol, tf=tf)
+    else:
+        pending = fetch_pending_events(db_path=db_path, symbol=symbol, tf=tf)
     if not pending:
         return {"pending": 0, "resolved": 0, "insufficient": 0}
     now = datetime.now(timezone.utc).isoformat()
@@ -277,6 +291,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeframes", help="comma-separated TFs")
     parser.add_argument("--db", help="SQLite DB path override")
     parser.add_argument("--config", help="config JSON path override")
+    parser.add_argument(
+        "--all", action="store_true", help="recompute outcomes/labels for ALL events"
+    )
     args = parser.parse_args(argv)
     cfg = load_config(args.config) if args.config else load_config()
     symbols = [s.strip() for s in args.symbols.split(",")] if args.symbols else [None]
@@ -284,7 +301,9 @@ def main(argv: list[str] | None = None) -> int:
     total = 0
     for sym in symbols:
         for tf in tfs:
-            res = resolve_events(db_path=args.db, symbol=sym, tf=tf, cfg=cfg, verbose=True)
+            res = resolve_events(
+                db_path=args.db, symbol=sym, tf=tf, cfg=cfg, verbose=True, all_events=args.all
+            )
             total += res["resolved"]
     print(f"[ema200_lab] tracker total resolved={total}")
     return 0
