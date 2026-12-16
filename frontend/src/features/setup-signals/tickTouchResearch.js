@@ -39,7 +39,7 @@ async function refreshTickTouchResearch(){
         +`<div class="tt-card tt-total" style="--case:var(--border);">
             <div class="tt-case">TOTAL</div>
             <div class="tt-wr">${s.wr||0}%</div>
-            <div class="tt-meta">${s.wins}W · ${s.resolved} resolved · ⏳${s.pending}</div>
+            <div class="tt-meta">${s.wins}W · ${s.resolved} resolved · ${s.pending} pending</div>
           </div>`
         :'<div class="empty" style="grid-column:1/-1;">ยังไม่มีข้อมูล research — รอราคาแตะ EMA200</div>';
     }

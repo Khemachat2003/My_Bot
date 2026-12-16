@@ -116,7 +116,7 @@ async function renderMlGuide(stats){
   const gap=document.getElementById('mlGuideGap');
   if(gap){
     if(gatePct!=null&&be!=null&&gatePct<be){
-      gap.style.display=''; gap.textContent=`⚠ เกตต่ำกว่า BE ${(be-gatePct).toFixed(1)} pts`;
+      gap.style.display=''; gap.textContent=`เกตต่ำกว่า BE ${(be-gatePct).toFixed(1)} pts`;
     } else { gap.style.display='none'; }
   }
 }

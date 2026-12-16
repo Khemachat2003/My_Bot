@@ -92,3 +92,21 @@
     .price-head .price{font-size:21px;}
     .price-head .chg{font-size:11px;}
   }
+
+  /* Redesign core: symbol selector บน topbar — ยังเปิดตัว picker ของ chart เดิม */
+  .topbar .top-symbol{
+    min-height:38px;display:inline-flex;align-items:center;gap:8px;padding:0 9px;
+    border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-alt);
+    color:var(--text);cursor:pointer;text-align:left;
+  }
+  .topbar .top-symbol:hover{border-color:rgba(255,255,255,.14);}
+  .topbar .top-symbol .au-ic{width:26px;height:26px;border-radius:50%;background:var(--brand-gold);color:#151006;
+    display:grid;place-items:center;font:800 10px var(--font-mono);flex:none;}
+  .topbar .top-symbol-meta{display:flex;flex-direction:column;line-height:1.05;}
+  .topbar .top-symbol-meta b{font-size:11px;letter-spacing:.02em;}
+  .topbar .top-symbol-meta small{font-size:9px;color:var(--muted);white-space:nowrap;}
+  .topbar .top-symbol .ti{font-size:13px;color:var(--dim);}
+  @media(max-width:760px){
+    .topbar .top-symbol{padding:0 7px;gap:6px;}
+    .topbar .top-symbol-meta small,.topbar .top-symbol .ti{display:none;}
+  }

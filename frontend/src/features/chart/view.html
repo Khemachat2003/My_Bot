@@ -1,5 +1,6 @@
       <!-- Main chart panel (TradingView style) -->
       <div class="panel chart-panel" id="chartPanel">
+          <!-- @include src/features/price-hero/view.html -->
           <div class="chart-toolbar">
           <!-- C-14: symbol picker แบบแอปเทรด (select เนทีบถูกซ่อน — ยังเป็น source of truth ให้ logic เดิม) -->
           <button class="sym-select-wrap" id="btnSymPick" title="เลือกสัญลักษณ์" type="button">
@@ -52,16 +53,24 @@
             <span id="lbValues" class="lb-values"></span>
           </div>
           <button class="lb-collapse" id="lbCollapse" title="ย่อ/ขยายค่า indicator"><i class="ti ti-chevron-down"></i></button>
-          <!-- C-13 (demo): สรุปสัญญาณ — แนวโน้ม/RSI/ADX ลอยใต้ legend แบบแอปเทรด -->
-          <div class="sig-summary" id="sigSummary">
-            <span class="ss-item" id="ssTrend"><i class="ti ti-trending-up"></i><b>–</b></span>
-            <span class="ss-item" id="ssRsi">RSI <b>–</b></span>
-            <span class="ss-item" id="ssAdx">ADX <b>–</b></span>
-          </div>
           <div class="lw-pane" id="lwPaneMain"><span class="lw-pane-label">ราคา</span><div id="candleChart"></div></div>
-              <div class="lw-pane" id="lwPaneRsi"><span class="lw-pane-label">RSI (14)</span><div id="rsiChart"></div></div>
+          <div class="lw-pane" id="lwPaneRsi"><span class="lw-pane-label">RSI (14)</span><div id="rsiChart"></div></div>
           <div class="lw-pane" id="lwPaneAdx"><span class="lw-pane-label">ADX (14)</span><div id="adxChart"></div></div>
           <div class="lw-modehint" id="lwModeHint" style="display:none;"></div>
+          <div class="chart-tooltip" id="chartTooltip" role="status" aria-live="polite"></div>
+          <div class="chart-state" id="chartState">
+            <div class="state-card">
+              <h4 id="chartStateTitle">กำลังโหลดกราฟ</h4>
+              <p id="chartStateMsg">กำลังดึงข้อมูลราคาและสัญญาณ</p>
+              <button class="fp-btn ghost" id="chartRetry" type="button" style="display:none;">ลองใหม่</button>
+            </div>
+          </div>
+        </div>
+        <!-- C-13 (demo): สรุปสัญญาณ — ย้ายออกจาก canvas เพื่อไม่ให้ทับแท่งเทียน -->
+        <div class="chart-summary" id="sigSummary">
+          <span class="ss-item" id="ssTrend"><i class="ti ti-trending-up" aria-hidden="true"></i><b>–</b></span>
+          <span class="ss-item" id="ssRsi">RSI <b>–</b></span>
+          <span class="ss-item" id="ssAdx">ADX <b>–</b></span>
         </div>
         <!-- trade list (คลิกเลือกเพื่อดู SL/TP เฉพาะรายการ) -->
         <div class="lw-tradelist" id="lwTradeList" style="display:none; border-top:1px solid var(--border); max-height:220px; overflow-y:auto;">

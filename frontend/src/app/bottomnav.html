@@ -1,8 +1,15 @@
-<!-- ═══════════ BOTTOM NAV (C-13 ตาม demo — มือถือแทน drawer; desktop ไม่แสดง) ═══════════
-     ใช้ class .nav-item ร่วมกับ sidebar → tabs.js/mobiledrawer bind และ sync active ให้เอง -->
-<nav class="bottom-nav" id="bottomNav">
-  <button class="nav-item bn-item active" data-tab="overview"><i class="ti ti-chart-arrows-vertical"></i><span>ภาพรวม</span></button>
-  <button class="nav-item bn-item" data-tab="signals"><i class="ti ti-activity"></i><span>สัญญาณ</span></button>
-  <button class="nav-item bn-item" data-tab="performance"><i class="ti ti-report-money"></i><span>ผลงาน</span></button>
-  <button class="nav-item bn-item" data-tab="log"><i class="ti ti-history"></i><span>ประวัติ</span></button>
+<!-- ═══════════ BOTTOM NAV — mobile primary navigation (4 ปลายทาง) ═══════════ -->
+<nav class="bottom-nav" aria-label="เมนูหลักบนมือถือ">
+  <button class="bn-item nav-item active" data-tab="overview" aria-label="ภาพรวมตลาด">
+    <i class="ti ti-chart-candle" aria-hidden="true"></i><span>ภาพรวม</span>
+  </button>
+  <button class="bn-item nav-item" data-tab="signals" aria-label="ศูนย์สัญญาณ">
+    <i class="ti ti-activity" aria-hidden="true"></i><span>สัญญาณ</span>
+  </button>
+  <button class="bn-item nav-item" data-tab="performance" aria-label="ผลงานและตำแหน่ง">
+    <i class="ti ti-report-money" aria-hidden="true"></i><span>ผลงาน</span>
+  </button>
+  <button class="bn-item nav-item" data-tab="log" aria-label="ประวัติสัญญาณ">
+    <i class="ti ti-history" aria-hidden="true"></i><span>ประวัติ</span>
+  </button>
 </nav>

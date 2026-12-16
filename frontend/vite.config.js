@@ -33,7 +33,17 @@ export default defineConfig({
   root: ROOT,
   base: '/static/dist/',
   plugins: [htmlInclude()],
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: resolve(ROOT, 'index.html'),
+        styleguide: resolve(ROOT, 'styleguide.html'),
+      },
+    },
+  },
   server: {
     // dev: หน้าเว็บจาก Vite, API/login/vendor จาก backend ตัวจริง (uvicorn :8000)
     proxy: {

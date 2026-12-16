@@ -5,13 +5,18 @@
 import { fetchJSON } from '../../shared/api/client.js';
 import { fmtHM } from '../../shared/lib/formatTime.js';
 import { pnlColor, pnlText, wrColor } from '../../shared/lib/pnlText.js';
+import { stateHtml } from '../../shared/ui/states.js';
 
 async function refreshCFDPaper(){
   try{
     const d=await fetchJSON('/api/cfd/paper');
     renderCFDPaperSummary(d);
     renderCFDPaperTrades(d);
-  }catch(e){}
+  }catch(e){
+    const summary=document.getElementById('cfdPaperSummary');
+    if(summary&&!summary.children.length) summary.innerHTML=stateHtml({type:'error',title:'โหลด CFD paper ไม่สำเร็จ',message:'ระบบจะลองใหม่ในรอบ refresh ถัดไป'});
+    throw e;
+  }
 }
 function renderCFDPaperSummary(d){
   const el=document.getElementById('cfdPaperSummary');

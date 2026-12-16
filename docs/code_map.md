@@ -6,19 +6,24 @@
 
 | อยากแก้ | ไปที่ไฟล์ | ข้อมูลจาก (API) |
 |---|---|---|
-| สี/ธีม/ฟอนต์ | `styles/tokens.css` | - |
+| สี/ธีม/ฟอนต์ | `styles/tokens.css` + `styles/professional.css` | - |
+| style guide ภายใน (design system) | `frontend/styleguide.html` → build เป็น `dist/styleguide.html` | - |
 | ลำดับ CSS (cascade) | `styles/index.css` | - (ห้ามสลับลำดับเดิม) |
 | เลย์เอาต์ responsive | `styles/responsive.css` | - |
-| แถบบน (brand/ราคา/session) | `features/status-bar/topbar.html` + `headerStatus.js` | `/api/ml/latest` |
-| แถบสถานะล่าง | `features/status-bar/statusbar.html` | - |
-| สลับแท็บ sidebar | `app/tabs.js` + `app/sidebar.html` | - |
+| แถบบน (brand/symbol/status) | `features/status-bar/topbar.html` + `headerStatus.js` | `/api/ml/latest` |
+| จุดสถานะ + popover แทน statusbar | `features/status-bar/statusPopover.js` | - |
+| สลับแท็บ sidebar/bottom nav | `app/tabs.js` + `app/sidebar.html`, `app/bottomnav.html` | - |
+| รอบ refresh ตามแท็บที่เปิด | `app/refreshLoop.js` | - |
+
 | กราฟหลัก (สร้าง/pane) | `features/chart/lwChartInit.js` | - |
 | วาดแท่งเทียน/indicator | `features/chart/drawLwChart.js` + `seriesTransforms.js` | `/api/candles` |
 | legend เหนือกราฟ | `features/chart/chartLegend.js` | - |
 | toolbar/เส้น S/R/เต็มจอ | `features/chart/chartControls.js` | - |
-| ดึงแท่งเทียน + markers | `features/chart/refreshPrice.js` | `/api/candles`, `/api/signals/markers` |
+| ดึงแท่งเทียน + markers + chart state | `features/chart/refreshPrice.js`, `chartState.js` | `/api/candles`, `/api/signals/markers` |
+| tooltip ตรึง + รายละเอียด marker | `features/chart/chartTooltip.js` | - |
+| Price Hero เหนือกราฟ | `features/price-hero/priceHero.js` | ใช้ response เดิมจาก `refreshPrice.js` |
 | Watchlist | `features/watchlist/watchlist.js`, `symbols.js` | `/api/watchlist`, `/api/symbols` |
-| Probability gauge | `features/gauges/gauges.js` | `/api/ml/latest` |
+| Probability panel (textual bar) | `features/gauges/gauges.js` | `/api/ml/latest` |
 | สถิติหน้าภาพรวม | `features/overview/refreshOverview.js` | `/api/ml/stats`, `/api/stats`, `/api/journal/stats` |
 | กราฟ equity ภาพรวม | `features/overview/drawEquity.js` + `shared/lib/equityData.js` | `/api/journal/stats`, `/api/cfd/paper` |
 | แท็บ ML สัญญาณ | `features/ml-signals/refreshMlTab.js`, `feedRow.js` | `/api/ml/*` |
@@ -28,7 +33,8 @@
 | Journal P&L | `features/journal/*` | `/api/journal/*`, `/api/models` |
 | CFD backtest/paper | `features/cfd/backtest.js`, `paperTrading.js` | `/api/cfd/*` |
 | แจ้งเตือนสัญญาณใหม่ | `features/notifications/newSignalAlert.js` | `/api/signals?limit=5` |
-| toast | `shared/ui/toast.js` | - |
+| toast / accordion / state block | `shared/ui/toast.js`, `accordion.js`, `states.js` | - |
+| countdown ปิดแท่ง | `shared/lib/candleCountdown.js` | - |
 | เรียก API (ที่เดียวเท่านั้น) | `shared/api/client.js` | ทุก endpoint |
 | format เวลา/เงิน/signal | `shared/lib/formatTime.js`, `formatSignal.js` | - |
 | พับ/ขยาย section | `shared/ui/collapsibles.js` | - |

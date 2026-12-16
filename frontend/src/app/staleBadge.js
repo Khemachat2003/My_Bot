@@ -1,8 +1,8 @@
-// app/staleBadge.js — Data Age / Stale indicator ของ statusbar (Phase C-2, design_system Section 3)
+// app/staleBadge.js — Data Age / Stale indicator ของ status popover (Phase C-2, design_system Section 3)
 // นับจากเวลาล่าสุดที่ polling สำเร็จ (≥1 endpoint ตอบกลับมาได้)
 // - ปกติ (age ≤ 2×REFRESH_MS) → badge ถูกซ่อน (ไม่ปรากฏเลย)
 // - เกิน 2×REFRESH_MS → badge สี warn พร้อมเวลาที่ค้าง
-const STALE_AFTER_MS = 2 * 5000; // 2× REFRESH_MS (ค่า default — initStaleBadge ตั้งทับได้)
+import { setConnectionStatus } from '../features/status-bar/index.js';
 
 let lastOkAt = 0;
 let refreshMs = 5000;
@@ -24,8 +24,9 @@ function render() {
     el.style.display = 'none';
     return;
   }
+  el.innerHTML = `<span class="k">ข้อมูลค้าง</span><span class="v">${st.sec}s</span>`;
   el.style.display = '';
-  el.textContent = `ข้อมูลค้าง ${st.sec}s`;
+  setConnectionStatus('stale');
 }
 
 /** บันทึกว่ารอบ polling ล่าสุดมีการตอบกลับสำเร็จ */

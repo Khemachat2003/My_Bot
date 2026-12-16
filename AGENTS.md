@@ -23,7 +23,7 @@
 ## คำสั่งสำคัญ
 
 ```bash
-./venv/Scripts/python.exe -m pytest -q      # เทสต์ทั้งหมด (65 ต้องผ่าน — มี pre-commit hook บังคับอยู่แล้ว)
+./venv/Scripts/python.exe -m pytest -q      # เทสต์ทั้งหมด (180 ต้องผ่าน — มี pre-commit hook บังคับอยู่แล้ว)
 ./venv/Scripts/python.exe -m ruff check backend   # lint python
 python run_live.py                          # รันระบบจริง (api + setup_feed + notifier + ...)
 # frontend (ต้อง npm install ครั้งแรก):

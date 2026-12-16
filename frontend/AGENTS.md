@@ -10,13 +10,14 @@ backend (`backend/api.py`) เสิร์ฟหน้า build แล้วจ�
 | ไฟล์ | หน้าที่ |
 |---|---|
 | `index.html` | shell จริงที่เสิร์ฟ **หลัง build** (`dist/index.html`) — ใน repo เก็บรุ่น dev (`@include` partials) |
-| `vite.config.js` | base `/static/dist/` + plugin ประกอบ `@include` + proxy dev → uvicorn |
+| `vite.config.js` | base `/static/dist/` + plugin ประกอบ `@include` + proxy dev → uvicorn + build entry `index.html`/`styleguide.html` |
+| `styleguide.html` | internal design style guide ของ professional UI — build เป็น `dist/styleguide.html` |
 | `src/main.js` | จุดเริ่ม: import CSS (ลำดับเดิม) + ทุก module (ลำดับ side-effect เดิม) |
 | `src/features/<name>/` | หนึ่งหน้าจอ/หน้าที่: component + api + css + `index.js` (ทางเข้าเดียว) |
 | `src/shared/` | `api/client.js` (fetch ที่เดียว), `lib/` (format/indicators), `ui/` (toast/dom/css กลาง) |
 | `src/styles/` | `tokens.css` = สี/ฟอนต์ (แหล่งความจริงเดียว), `index.css` = ลำดับ @import ตาม cascade เดิม |
 | `src/types/api.d.ts` | TS types ของ `/api/*` (gen จาก OpenAPI — `npm run gen:types` ห้ามแก้มือ) |
-| `tests/visual/` | playwright: ภาพ 10 ภาพ + network baseline (`__snapshots__`/fixtures = git-ignored) |
+| `tests/visual/` | playwright: ภาพ 14 ภาพ + network baseline + UX checks (`__snapshots__`/fixtures = git-ignored) |
 | `scripts/legacy-split/` | สคริปต์แยกไฟล์จาก `index.legacy.html` (อ้างอิงประวัติ/regenerate ได้ — ไม่ต้องแตะต่อ) |
 
 ## ข้อควรระวัง

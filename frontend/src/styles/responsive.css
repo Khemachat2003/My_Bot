@@ -24,8 +24,6 @@
     .cols.l2,.cols.l3{grid-template-columns:1fr;}
     .panel{padding:12px;}
     .chart-wrap{height:280px;}
-    .statusbar{flex-wrap:wrap; gap:6px; padding:5px 12px; font-size:10px;}
-    .statusbar .st-sep{display:none;}
     .tbl-wrap{font-size:11.5px;}
     th,td{padding:7px 9px;}
     .gauge .gname{font-size:10px;}
@@ -44,34 +42,8 @@
     .guide-action{font-size:11.5px;}
   }
 
-  /* บล็อกจอ ≤768px (Phase C-7: drawer + การ์ดตาราง) ย้ายไป styles/mobile.css —
-     ต้อง import "หลัง" report-layout.css / overview-bottom.css จึงจะชนะ cascade เดิมได้ */
-
-  /* ═══ MOBILE ≤768px (Phase C-7 — design_system 5.1–5.4 มือถือ): hamburger drawer + การ์ดตาราง ═══
-     หมายเหตุ: ไฟล์นี้ import ก่อน report-layout.css / overview-bottom.css กฎ strip จึงเขียน
-     selector แบบ .content ... (specificity 0,2,0) เพื่อชนะกฎหลังบ้าน (0,1,0) โดยไม่แตะลำดับไฟล์ */
   @media(max-width:768px){
     .shell{grid-template-columns:1fr;}
-
-    /* ── hamburger + drawer (แทน bottom bar เดิม — desktop ≥769px ไม่เห็นทั้งคู่) ── */
-    .nav-toggle{
-      display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
-      width:32px; height:32px; padding:0; border:1px solid var(--border); border-radius:8px;
-      background:var(--card); color:var(--text); cursor:pointer; transition:.15s; font-size:16px;
-    }
-    .nav-toggle:hover{color:var(--accent); border-color:var(--accent);}
-    #drawerScrim{
-      position:fixed; inset:0; z-index:900; background:rgba(4,8,16,.55);
-      opacity:0; pointer-events:none; transition:opacity .2s ease;
-    }
-    body.drawer-open #drawerScrim{opacity:1; pointer-events:auto;}
-    .sidebar{
-      /* คงสี/ฟอนต์/active-state จาก layout.css เดิมทุกอย่าง — แค่เลื่อนเข้าออกจากขอบซ้าย */
-      position:fixed; top:0; bottom:0; left:0; z-index:1000; width:min(78vw,300px);
-      background:var(--surface); transform:translateX(-105%); transition:transform .2s ease;
-      box-shadow:none;
-    }
-    body.drawer-open .sidebar{transform:translateX(0); box-shadow:var(--shadow-panel);}
 
     /* ── 5.1 (ปรับ 2026-11-22): ชาร์ตเต็มกว้างก่อน → Hero/Gauges/Setup การ์ดเต็มความกว้าง 100% เรียงลง → watchlist ท้ายสุด
           เดิม (C-7): ตั้งใจให้ side-col เป็นแถวเลื่อนแนวนอน การ์ดละ 78% — แต่ชน display:grid จาก

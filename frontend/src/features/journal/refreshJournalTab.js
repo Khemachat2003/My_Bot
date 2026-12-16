@@ -65,7 +65,10 @@ async function refreshJournalTab(){
         </tr>`;
       tb.innerHTML=rows+total;
     }
-  }catch(e){}
+  }catch(e){
+    const tb=document.querySelector('#dailyTable tbody');
+    if(tb&&!tb.children.length) tb.innerHTML='<tr><td colspan="5" class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลด journal ไม่สำเร็จ</strong></td></tr>';
+  }
   try{
     const models=await fetchJSON('/api/models');
     // C-8 premium: registry แบบ chip + แถบ AUC (เขียว ≥0.60 / เหลือง 0.55-0.59 / แดงต่ำกว่า)
@@ -87,7 +90,10 @@ async function refreshJournalTab(){
         <td><span class="mdl-feat">${m.feature_set||'–'}</span></td>
         <td><span class="mdl-st ${st}">${stTxt}</span></td>
       </tr>`;}).join('') || '<tr><td colspan="8" class="empty">ยังไม่มีโมเดลที่ลงทะเบียน</td></tr>';
-  }catch(e){}
+  }catch(e){
+    const tb=document.querySelector('#modelTable tbody');
+    if(tb&&!tb.children.length) tb.innerHTML='<tr><td colspan="8" class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลด model registry ไม่สำเร็จ</strong></td></tr>';
+  }
 }
 
 

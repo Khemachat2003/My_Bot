@@ -4,17 +4,19 @@
 //  — คง mergeRows/sort/slice เดิมทุกค่า ไม่แตะโครงข้อมูล/API)
 import { fetchJSON } from '../../shared/api/client.js';
 import { fmtTime } from '../../shared/lib/formatTime.js';
+import { stateHtml } from '../../shared/ui/states.js';
 
 function pill(result) {
-  return `<span class="pill ${result || 'PENDING'}">${result || 'PENDING'}</span>`;
+  const cls = result === 'WIN' ? 'bull' : result === 'LOSE' ? 'bear' : 'warn';
+  return `<span class="fp-badge ${cls}">${result || 'PENDING'}</span>`;
 }
 
 // badge ทิศทาง — markup เดียวกับ dirBadge ของตารางหลัก (shared/lib/signalRows.js, CSS .dir-badge ใน tables.css)
 // ต่างกันตรงที่แถว log เจอ BUY/SELL ได้ (จาก API เดิม) → โชว์ทิศจริงคู่ ▲/▼ ตามเดิม, ทิศอื่น/ขาด → ○ รอ แบบตารางหลัก
 function dirBadge(d) {
-  if (d === 'CALL' || d === 'BUY') return `<span class="dir-badge call">▲ ${d}</span>`;
-  if (d === 'PUT' || d === 'SELL') return `<span class="dir-badge put">▼ ${d}</span>`;
-  return '<span class="dir-badge wait">○ รอ</span>';
+  if (d === 'CALL' || d === 'BUY') return `<span class="fp-badge bull">▲ ${d}</span>`;
+  if (d === 'PUT' || d === 'SELL') return `<span class="fp-badge bear">▼ ${d}</span>`;
+  return '<span class="fp-badge warn">○ รอ</span>';
 }
 
 function mergeRows(ml, setup) {
@@ -72,7 +74,12 @@ async function refreshRecentSignalsLog() {
         <div class="tl-sub">${r.kind === 'ML' ? 'Prob' : 'Score'} <b>${r.strength}</b></div>
       </div>
     </div>`).join('');
-  } catch (e) { /* API ล่ม — แผงนี้ว่าง, stale badge (statusbar) จะบอกเอง */ }
+  } catch (e) {
+    const body = document.getElementById('sigLogFeed');
+    if (body && !body.children.length) {
+      body.innerHTML = stateHtml({ type: 'error', title: 'โหลดประวัติไม่สำเร็จ', message: 'ระบบจะลองใหม่ในรอบ refresh ถัดไป' });
+    }
+  }
 }
 
 export { refreshRecentSignalsLog, mergeRows };

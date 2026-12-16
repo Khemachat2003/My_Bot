@@ -33,7 +33,7 @@ function initLWChart(){
     layout:{background:{color:'transparent'},textColor:'#8A8F9C',fontFamily:'IBM Plex Mono, monospace',fontSize:10},
     grid:{vertLines:{color:'#1C212C'},horzLines:{color:'#1C212C'}},
     crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
-    rightPriceScale:{borderColor:'#2A2E39',minimumWidth:64,scaleMargins:{top:0.06,bottom:0.28}},
+    rightPriceScale:{borderColor:'#2A2E39',minimumWidth:64,scaleMargins:{top:0.10,bottom:0.28}},
     timeScale:{borderColor:'#2A2E39',timeVisible:true,secondsVisible:false,rightOffset:1,barSpacing:7},
     localization:{locale:'th-TH'},
     // C-16 TradingView-like มือถือ: ปัดแนวนอน = เลื่อนเวลา (มีแรงเฉื่อน kinetic)

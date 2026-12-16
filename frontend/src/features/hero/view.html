@@ -1,21 +1,22 @@
-<!-- Hero Signal Card (C-8 ชุด B) — สัญญาณ M1 ตัวใหญ่ + เกต + prob bars + countdown M1/M5
-     ข้อมูลจาก /api/ml/latest (endpoint เดิม) — ถูก render โดย features/hero/hero.js -->
-<div class="panel hero-signal">
-  <div class="hero-top">
-    <span class="hero-label"><span class="live-dot"></span>สัญญาณตอนนี้<span class="hero-src">ML · M1</span></span>
-    <span class="hero-gate off" id="heroGate">–</span>
+<!-- Hero Signal Card — ข้อมูลตัดสินใจ M1/M5 จาก /api/ml/latest -->
+<div class="panel signal-panel hero-signal">
+  <div class="signal-head">
+    <div>
+      <div class="signal-title">สัญญาณตอนนี้</div>
+      <div class="fp-muted" style="font-size:10px;margin-top:2px;">ML · M1</div>
+    </div>
+    <span class="fp-badge muted" id="heroGate">–</span>
   </div>
-  <div class="hero-main">
-    <span class="hero-dir muted" id="heroDir">○ รอสัญญาณ</span>
-    <span class="hero-conf" id="heroConf">–</span>
+  <div class="signal-main">
+    <span class="signal-dir muted" id="heroDir">○ รอสัญญาณ</span>
+    <span class="signal-conf" id="heroConf">–</span>
   </div>
-  <div class="hero-bars">
-    <div class="hero-bar-row"><span class="up-arr">▲</span><div class="hbar up"><i id="heroBarUp" style="width:0%"></i></div><b class="up-pct" id="heroUpPct">–</b></div>
-    <div class="hero-bar-row"><span class="dn-arr">▼</span><div class="hbar dn"><i id="heroBarDn" style="width:0%"></i></div><b class="dn-pct" id="heroDnPct">–</b></div>
+  <div class="prob-rows">
+    <div class="prob-row"><span class="tf">Up</span><span class="prob-track bull"><i id="heroBarUp" style="width:0%"></i></span><span class="prob-value" id="heroUpPct">–</span></div>
+    <div class="prob-row"><span class="tf">Dn</span><span class="prob-track bear"><i id="heroBarDn" style="width:0%"></i></span><span class="prob-value" id="heroDnPct">–</span></div>
   </div>
-  <div class="hero-cd">
-    <span class="chip"><span class="cd-lbl">M1 ปิด</span><b id="heroCdM1">–</b></span>
-    <span class="chip"><span class="cd-lbl">M5 ปิด</span><b id="heroCdM5">–</b></span>
-    <span class="h-sub muted" id="heroM5">รอข้อมูล</span>
+  <div class="signal-meta">
+    <span>M1 <b class="fp-num" id="heroCdM1">--:--</b> · M5 <b class="fp-num" id="heroCdM5">--:--</b></span>
+    <span class="fp-muted" id="heroM5">รอข้อมูล</span>
   </div>
 </div>

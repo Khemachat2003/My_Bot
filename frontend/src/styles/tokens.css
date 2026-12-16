@@ -3,23 +3,24 @@
    หมายเหตุ: ชื่อ var ชุดเดิม (--panel/--green/--red/...) คงไว้เป็น alias ชี้ไปที่ token ใหม่
    เพื่อไม่ให้ CSS ของ feature อื่นพัง — งาน C-4 ขึ้นไปจะค่อย ๆ ย้ายไปใช้ชื่อใหม่ */
 :root{
-  /* Surface & Backgrounds — C-9: จูนตาม hex mockup แอปเทรด (#131722/#1E222D/#2A2E39) */
-  --bg:#131722;          /* พื้นหลังแอปหลัก (mockup bg) */
-  --surface:#131722;     /* Panel แบนแบบ TradingView — แยกด้วยเส้นขอบ */
-  --surface-alt:#1E222D; /* Card ย่อย, Hover, Input (mockup elevated) */
-  --border:#2A2E39;      /* เส้นขอบมาตรฐาน (mockup border) */
-  --border-subtle:#22262F; /* เส้นแบ่งภายใน */
+  /* Surface & Backgrounds — professional quiet terminal (Redesign core 2026-12) */
+  --bg:#0E1116;          /* พื้นหลังแอปหลัก */
+  --surface:#141920;     /* Panel แบน — แยกชั้นด้วยเส้นแบ่งบาง */
+  --surface-alt:#1A2029; /* Sheet, dropdown, hover */
+  --border:rgba(255,255,255,.07);
+  --border-subtle:rgba(255,255,255,.05);
 
-  /* Text & Labels — --dim คอนทราสต์ต่ำ ใช้ได้เฉพาะเส้น/ขอบ/ตกแต่ง ห้ามใช้กับข้อความ */
-  --text:#D1D4DC;
-  --muted:#8A8F9C;
-  --dim:#5D6673;
+  /* Text & Labels — --dim ใช้ได้เฉพาะ decoration/metadata ที่ไม่สำคัญ */
+  --text:#E6E9EE;
+  --muted:#9AA3AF;
+  --dim:#6B7480;
 
-  /* Semantic State Colors */
-  --bull:#16C784;        /* BUY / กำไร / ผ่าน */
-  --bear:#F0465C;        /* SELL / ขาดทุน / ไม่ผ่าน */
-  --warn:#E8A33D;        /* รอ / ก้ำกึ่ง / คำเตือน */
-  --accent:#4C8DFF;      /* Active state / CTA / gauge ความมั่นใจ */
+  /* Semantic State Colors — สีมีความหมายเท่านั้น */
+  --bull:#22C58B;        /* ขึ้น / กำไร / ผ่าน */
+  --bear:#F0556A;        /* ลง / ขาดทุน / ไม่ผ่าน */
+  --warn:#D9A441;        /* รอ / ก้ำกึ่ง / คำเตือน */
+  --accent:#3D7BFF;      /* action หลัก / selected */
+  --brand-gold:#D4A83F;  /* โลโก้และจุดเน้นแบรนด์เท่านั้น */
 
   /* Translucent Badges / Highlights */
   --bull-dim:rgba(22,199,132,0.12);
@@ -27,9 +28,15 @@
   --warn-dim:rgba(232,163,61,0.12);
   --accent-dim:rgba(76,141,255,0.12);
 
-  /* Elevation */
-  --shadow-sm:0 1px 2px rgba(0,0,0,0.3);
-  --shadow-panel:0 2px 8px rgba(0,0,0,0.4);
+  /* Elevation — ใช้เส้นแบ่งและพื้นหลังเป็นหลัก ไม่ใช้ glow ใหญ่ */
+  --shadow-sm:0 1px 2px rgba(0,0,0,.24);
+  --shadow-panel:0 6px 18px rgba(0,0,0,.28);
+
+  /* Spacing / Shape / Touch */
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
+  --radius-sm:4px; --radius-md:8px; --radius-lg:12px;
+  --touch:44px;
+  --focus-ring:0 0 0 2px rgba(61,123,255,.38);
 
   /* Typography — body = IBM Plex Sans Thai (self-host ที่ src/vendor/fonts/, ดู fonts.css)
      Archivo/Plex Sans (ละติน) ใช้เฉพาะข้อความอังกฤษ/ตัวเลข ห้ามรับข้อความไทย */

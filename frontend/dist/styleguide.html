@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FX Gold — Design Style Guide</title>
+<style>body{max-width:1120px;margin:0 auto;padding:24px}.sg-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:24px;display:grid}.sg-token{border:1px solid var(--border-subtle);border-radius:8px;align-items:center;gap:10px;padding:10px;display:flex}.sg-swatch{border:1px solid var(--border);border-radius:5px;width:34px;height:24px}.sg-code{font-family:var(--font-mono);color:var(--muted);font-size:10px}</style>
+  <script type="module" crossorigin src="/static/dist/assets/styleguide-D47TgJTg.js"></script>
+  <link rel="modulepreload" crossorigin href="/static/dist/assets/accordion-Bp5DtBz_.js">
+  <link rel="stylesheet" crossorigin href="/static/dist/assets/accordion-C7lSqvSB.css">
+</head>
+<body class="fx-pro">
+  <h1 class="fp-section-title" style="font-size:14px;margin-bottom:16px;">FX Gold Design Style Guide</h1>
+
+  <section class="fp-panel fp-section">
+    <h2 class="fp-section-title">Color tokens</h2>
+    <div class="sg-grid">
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--bg)"></span><div>Background<br><span class="sg-code">--bg #0E1116</span></div></div>
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--surface)"></span><div>Surface<br><span class="sg-code">--surface #141920</span></div></div>
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--bull)"></span><div>Bull / profit<br><span class="sg-code">--bull #22C58B</span></div></div>
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--bear)"></span><div>Bear / loss<br><span class="sg-code">--bear #F0556A</span></div></div>
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--accent)"></span><div>Primary action<br><span class="sg-code">--accent #3D7BFF</span></div></div>
+      <div class="sg-token"><span class="sg-swatch" style="background:var(--brand-gold)"></span><div>Brand gold<br><span class="sg-code">--brand-gold #D4A83F</span></div></div>
+    </div>
+  </section>
+
+  <section class="fp-panel fp-section">
+    <h2 class="fp-section-title">Buttons & badges</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <button class="fp-btn accent">เปิดกราฟ</button>
+      <button class="fp-btn">ตั้งค่า</button>
+      <button class="fp-btn ghost">ลองใหม่</button>
+      <button class="fp-icon-btn" aria-label="สถานะ"><i class="ti ti-activity"></i></button>
+      <span class="fp-badge bull">▲ BUY</span>
+      <span class="fp-badge bear">▼ SELL</span>
+      <span class="fp-badge warn">○ รอสัญญาณ</span>
+      <span class="fp-badge accent">ACTIVE</span>
+    </div>
+  </section>
+
+  <section class="fp-panel fp-section">
+    <h2 class="fp-section-title">Probability row</h2>
+    <div class="prob-rows" style="max-width:420px;">
+      <div class="prob-row"><span class="tf">M1</span><span class="prob-track bull"><i style="width:72%"></i></span><span class="prob-value">72%</span></div>
+      <div class="prob-row"><span class="tf">M5</span><span class="prob-track bear"><i style="width:61%"></i></span><span class="prob-value">61%</span></div>
+    </div>
+  </section>
+
+  <section class="fp-accordion" data-accordion>
+    <button class="fp-accordion-head" type="button" data-accordion-head>Accordion สำหรับ mobile sections <i class="ti ti-chevron-down"></i></button>
+    <div class="fp-accordion-body">
+      <div class="fp-state"><i class="ti ti-database-off"></i><strong>ยังไม่มีข้อมูล</strong><p>ระบบจะแสดงข้อมูลเมื่อ engine เริ่มส่งสัญญาณ</p></div>
+    </div>
+  </section>
+
+</body>
+</html>

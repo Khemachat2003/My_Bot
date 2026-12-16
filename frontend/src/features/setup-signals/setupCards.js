@@ -1,105 +1,99 @@
-// การ์ด/แถว 11-Checklist (render HTML)
-// ย้ายจาก index.html เดิม (_archive/index.legacy.html) บรรทัด 2953–3041 แบบ move-only
+// Setup compact cards — 11-Checklist แบบ summary-first + กางรายละเอียด
+// ใช้กับ mini-panel หน้า overview และ all-panels ใน Signals (render เดิม)
 
-import { dirClass } from '../../shared/lib/formatSignal.js';
+const TIER_ACTION = {
+  FIRE: 'พร้อมเข้า',
+  WATCH: 'รอจังหวะ',
+  NONE: 'รอ Setup',
+};
 
-const SETUP_STEPS=[
-  ['c1_fractal_sr','1. Fractal 15 S/R'],
-  ['c2_bb_break','2. BB Break'],
-  ['c3_rsi_ob_os','3. RSI OVB/OVS'],
-  ['c4_rsi_div','4. RSI Divergence'],
-  ['c5_adx','5. ADX > 20'],
-  ['c6_pa','6. PA Confirmation'],
-  ['c7_fractal_trend','7. Fractal Trend'],
-  ['c8_grip','8. Grip'],
-  ['c9_bb_width','9. BB Width'],
-  ['c10_mtf','10. MTF Trend'],
+const SETUP_STEPS = [
+  ['c1_fractal_sr', '1. Fractal S/R'],
+  ['c2_bb_break', '2. BB Break'],
+  ['c3_rsi_ob_os', '3. RSI OVB/OVS'],
+  ['c4_rsi_div', '4. RSI Divergence'],
+  ['c5_adx', '5. ADX > 20'],
+  ['c6_pa', '6. PA Confirmation'],
+  ['c7_fractal_trend', '7. Fractal Trend'],
+  ['c8_grip', '8. Grip'],
+  ['c9_bb_width', '9. BB Width'],
+  ['c10_mtf', '10. MTF Trend'],
+  ['c11_ema_slope', '11. EMA Slope'],
 ];
-const BIAS_TXT={
-  'BULLISH_TREND':'▲ CALL',
-  'BEARISH_TREND':'▼ PUT',
-};
-const TIER_ACTION={
-  'FIRE':'🔥 Ready',
-  'WATCH':'⏳ Waiting',
-  'NONE':'–',
-};
-const IMPORTANCE_TXT={
-  1:'🚨 EMA200 Touch',
-  2:'⏳ EMA100 Cross',
-};
-const _symShort=s=>(s||'').replace(/^frx/,'').replace(/_/g,'');
-function renderSetupCard(s){
-  if(!s) return `<div class="guide-card NONE"><div class="guide-head"><span class="guide-tf">Setup</span></div><div class="guide-action NONE">ยังไม่มีข้อมูล</div></div>`;
-  const max=(s.max_score||s.total||10);
-  const details=s.details||{};
-  const condLog=s.conditions_log||{};
-  const source=Object.keys(condLog).length>0?condLog:details;
-  const known=SETUP_STEPS.map(x=>x[0]);
-  const steps=[];
-  SETUP_STEPS.forEach(([key,label])=>{
-    const d=source[key]||details[key]; if(!d) return;
-    const frac=d.frac!=null?d.frac:(d.ok?1:(d.pass!=null?(d.pass?1:0):0));
-    const cls=frac>=0.999?'pass':(frac>0?'part':'fail');
-    const ico=frac>=0.999?'✓':(frac>0?'◐':'✕');
-    steps.push(`<li><span class="guide-ico ${cls}">${ico}</span><span class="gname">${label}</span><span class="gnote">${d.note||''}</span></li>`);
-  });
-  const tier=s.tier||'NONE';
-  const bias=s.bias||'';
-  const biasTxt=BIAS_TXT[bias]||'NEUTRAL';
-  const imp=s.importance||0;
-  const condPassed=s.conditions_passed||0;
-  const condTotal=s.conditions_total||10;
-  const sym=s.symbol||'';
-  const scorePct=Math.round((condPassed/Math.max(condTotal,1))*100);
-  const scoreCls=tier==='FIRE'?'ok':(tier==='WATCH'?'wait':'none');
-  // Phase 2.3: SHADOW V2 chip — สถานะเกต V2 (shadow) จาก conditions_log._v2_gate (มีเฉพาะเมื่อระบบเปิดเกต)
-  const v2g=condLog&&condLog._v2_gate;
-  const v2pass=!!(v2g&&v2g.pass===true);
-  const v2fail=!!(v2g&&v2g.pass===false);
-  const trend=(condLog&&condLog._h1_trend)||'';
-  const trendIco=trend==='UP'?' ▲':(trend==='DOWN'?' ▼':'');
-  const v2chip=(v2pass||v2fail)
-    ? `<span class="v2-chip ${v2pass?'pass':'fail'}" title="Shadow V2: ${v2pass?'PASS':'FAIL'} · H1 trend ${trend||'–'}${v2g.shadow?' — shadow (ยังไม่บล็อกสัญญาณ)':''}">V2 ${v2pass?'✓':'✕'}${trendIco}</span>`
-    : '';
-  return `<div class="guide-card ${tier}">
-    <div class="guide-head">
-      <span class="guide-tf">${_symShort(sym)||'XAUUSD'} · ${s.timeframe||'M5'}</span>
-      <span class="guide-head-right">${v2chip}<span class="guide-score ${scoreCls}">${condPassed}/${condTotal}</span></span>
-    </div>
-    <div class="guide-action ${tier}">${TIER_ACTION[tier]||'–'} <span class="${dirClass(s.direction)}">${biasTxt}</span>${imp?` · ${IMPORTANCE_TXT[imp]}`:''}</div>
-    <ul class="guide-steps">${steps.join('')}</ul>
-    ${s.entry_trigger_note?`<div class="guide-note ${tier==='FIRE'?'ready':'wait'}">${s.entry_trigger_note}</div>`:''}
-  </div>`;
-}
-function renderSetupCompact(s){
-  if(!s) return '';
-  const tier=s.tier||'NONE';
-  const bias=s.bias||'';
-  const imp=s.importance||0;
-  const condPassed=s.conditions_passed||0;
-  const condTotal=s.conditions_total||10;
-  const sym=s.symbol||'';
-  const biasTxt=BIAS_TXT[bias]||'–';
-  const tierCls=tier==='FIRE'?'ok':(tier==='WATCH'?'wait':'none');
-  return `<div class="setup-row" data-sym="${sym}" data-toggle-self="expanded">
-    <div class="setup-row-head">
-      <span class="setup-sym">${_symShort(sym)}</span>
-      <span class="setup-tier ${tierCls}">${tier}</span>
-      <span class="setup-dir ${dirClass(s.direction)}">${biasTxt}</span>
-      <span class="setup-score">${condPassed}/${condTotal}</span>
-    </div>
-    <div class="setup-row-detail">${renderSetupCard(s)}</div>
-  </div>`;
+
+const _esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function _getExpandedSetup() {
+  const keys = new Set();
+  document.querySelectorAll('.setup-row.expanded').forEach((row) => { if (row.dataset.sym) keys.add(row.dataset.sym); });
+  return keys;
 }
 
-function _getExpandedSetup(){
-  const s=new Set();
-  document.querySelectorAll('.setup-row.expanded').forEach(r=>{ if(r.dataset.sym) s.add(r.dataset.sym); });
-  return s;
+function _restoreExpandedSetup(root, keys) {
+  root.querySelectorAll('.setup-row').forEach((row) => { row.classList.toggle('expanded', keys.has(row.dataset.sym)); });
 }
-function _restoreExpandedSetup(container,expanded){
-  container.querySelectorAll('.setup-row').forEach(r=>{ if(expanded.has(r.dataset.sym)) r.classList.add('expanded'); });
+
+function _log(s) {
+  const raw = s.conditions_log || s.details || {};
+  return typeof raw === 'string' ? (JSON.parse(raw || '{}')) : raw;
+}
+
+function _v2Chip(log) {
+  const v2g = log._v2_gate;
+  if (!v2g || v2g.pass == null) return '';
+  const v2pass = !!v2g.pass;
+  const trend = String(log._h1_trend || '').toUpperCase();
+  const trendIco = trend === 'UP' ? ' ▲' : trend === 'DOWN' ? ' ▼' : '';
+  return `<span class="v2-chip ${v2pass ? 'pass' : 'fail'}" title="Shadow V2: ${v2pass ? 'PASS' : 'FAIL'} · H1 trend ${trend || '–'}${v2g.shadow ? ' — shadow (ยังไม่บล็อกสัญญาณ)' : ''}">V2 ${v2pass ? '✓' : '✕'}${trendIco}</span>`;
+}
+
+function _conditionRows(log) {
+  return SETUP_STEPS.map(([key, label]) => {
+    const detail = log[key] || {};
+    const frac = Number(detail.frac ?? detail.pass ?? 0);
+    const state = frac >= 0.999 ? 'pass' : frac > 0 ? 'part' : 'fail';
+    const mark = state === 'pass' ? '✓' : state === 'part' ? '◐' : '✕';
+    const note = detail.note ? `<span class="note">${_esc(detail.note)}</span>` : '';
+    return `<div class="check-row">
+      <span class="check-ico ${state}">${mark}</span>
+      <span class="name">${label}</span>
+      <span class="fp-num fp-muted">${frac ? `${Math.round(frac * 100)}%` : '0%'}</span>
+      ${note}
+    </div>`;
+  }).join('');
+}
+
+function renderSetupCompact(s) {
+  const log = _log(s);
+  const dir = s.direction || 'WAIT';
+  const dirCls = dir === 'CALL' || dir === 'BUY' ? 'bull' : dir === 'PUT' || dir === 'SELL' ? 'bear' : 'warn';
+  const arrow = dirCls === 'bull' ? '▲' : dirCls === 'bear' ? '▼' : '○';
+  const passed = Number(s.conditions_passed ?? s.score ?? 0);
+  const total = Number(s.conditions_total ?? s.total ?? SETUP_STEPS.length);
+  const scorePct = total > 0 ? Math.max(0, Math.min(100, (passed / total) * 100)) : 0;
+  const tier = s.tier || 'NONE';
+  const symbol = String(s.symbol || '').replace(/^frx/, '');
+  const bias = s.bias ? String(s.bias).replace(/_/g, ' ') : '';
+  const tf = s.timeframe || 'M5';
+  const v2 = _v2Chip(log);
+  return `<div class="setup-row checklist" data-sym="${_esc(symbol)}|${_esc(tf)}" data-toggle-self="expanded">
+    <button class="checklist-head" type="button" aria-label="ดู checklist ${symbol} ${tf}">
+      <span class="sym">${_esc(symbol)}</span>
+      <span class="fp-badge ${dirCls}">${arrow} ${_esc(dir)}</span>
+      <span class="progress" aria-hidden="true"><i style="width:${scorePct}%"></i></span>
+      <span class="count">${passed}/${total}</span>
+      <i class="ti ti-chevron-down" aria-hidden="true"></i>
+    </button>
+    <div class="checklist-body">
+      <div class="setup-pro-meta">
+        <span class="fp-badge ${tier === 'FIRE' ? 'bull' : tier === 'WATCH' ? 'warn' : 'muted'}">${TIER_ACTION[tier] || TIER_ACTION.NONE}</span>
+        <span>${_esc(tf)}</span>
+        ${bias ? `<span>${_esc(bias)}</span>` : ''}
+        ${v2}
+      </div>
+      ${_conditionRows(log)}
+    </div>
+  </div>`;
 }
 
 export { TIER_ACTION, _getExpandedSetup, _restoreExpandedSetup, renderSetupCompact };

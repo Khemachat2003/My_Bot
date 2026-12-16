@@ -33,12 +33,3 @@
     animation:skelSweep 1.4s ease-in-out infinite;
   }
   @media (prefers-reduced-motion: reduce){ .skel::after,.skel-row::after{animation:none;} }
-
-  /* C-8 premium: ambient glow — แสงนวลมุมบน (accent) + ขอบล่างซ้าย (bull) ให้พื้นหลังมีมิติ
-     pointer-events:none + z-index ต่ำ → ไม่บังคลิก/ไม่ทับเนื้อหา, append-only */
-  body::before{content:''; position:fixed; inset:0; z-index:-1; pointer-events:none;
-    background:
-      radial-gradient(620px 320px at 88% -60px, rgba(76,141,255,.09), transparent 62%),
-      radial-gradient(520px 280px at -80px 35%, rgba(22,199,132,.05), transparent 60%),
-      radial-gradient(700px 380px at 50% 120%, rgba(76,141,255,.05), transparent 65%);
-  }

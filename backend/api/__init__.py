@@ -185,23 +185,23 @@ LOGIN_HTML = """<!DOCTYPE html>
   /* ดีไซน์โทนเทอร์มินัลเทรด — 2 ตระกูลฟอนต์: IBM Plex Sans Thai (ข้อความ/ไทย)
      + IBM Plex Mono (label/ตัวเลข) · สีอ่านได้ครบ contrast ≥ 4.5:1 (WCAG AA) */
   :root {
-    --bg: #0B0E14;
-    --surface: #131722;
-    --surface-alt: #1E222D;
-    --border: #2A2E39;
-    --border-subtle: #1E222D;
-    --text: #D1D4DC;
+    --bg: #0E1116;
+    --surface: #141920;
+    --surface-alt: #1A2029;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-subtle: rgba(255, 255, 255, 0.05);
+    --text: #E6E9EE;
     --text-bright: #F0F3FA;
-    --muted: #8A8F9C;   /* label/รอง — contrast ~5.2:1 บน --surface */
-    --bull: #16C784;
-    --bull-dim: rgba(22, 199, 132, 0.12);
-    --bear: #F0465C;
-    --bear-dim: rgba(240, 70, 92, 0.12);
-    --warn: #E8A33D;
-    --warn-dim: rgba(232, 163, 61, 0.14);
-    --accent: #4C8DFF;
-    --accent-strong: #2962FF;
-    --accent-dim: rgba(76, 141, 255, 0.14);
+    --muted: #9AA3AF;
+    --bull: #22C58B;
+    --bull-dim: rgba(34, 197, 139, 0.12);
+    --bear: #F0556A;
+    --bear-dim: rgba(240, 85, 106, 0.12);
+    --warn: #D9A441;
+    --warn-dim: rgba(217, 164, 65, 0.14);
+    --accent: #3D7BFF;
+    --accent-strong: #3D7BFF;
+    --accent-dim: rgba(61, 123, 255, 0.14);
     --font-body: 'IBM Plex Sans Thai','IBM Plex Sans',-apple-system,BlinkMacSystemFont,sans-serif;
     --font-mono: 'IBM Plex Mono','SF Mono',Consolas,monospace;
   }
@@ -222,7 +222,7 @@ LOGIN_HTML = """<!DOCTYPE html>
     overflow-x: hidden;
   }
 
-  /* พื้นหลังตารางกราฟเทรด + แสง Ambient โทนเทอร์มินัล */
+  /* พื้นหลังตารางกราฟจาง — redesign core ไม่ใช้ ambient glow */
   body::before {
     content: '';
     position: fixed;
@@ -230,12 +230,9 @@ LOGIN_HTML = """<!DOCTYPE html>
     z-index: 0;
     pointer-events: none;
     background-image:
-      radial-gradient(680px 380px at 85% 8%, rgba(76, 141, 255, 0.11), transparent 65%),
-      radial-gradient(560px 340px at 12% 88%, rgba(22, 199, 132, 0.07), transparent 62%),
-      radial-gradient(480px 260px at 50% 45%, rgba(232, 163, 61, 0.05), transparent 70%),
-      linear-gradient(to right, rgba(42, 46, 57, 0.22) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(42, 46, 57, 0.22) 1px, transparent 1px);
-    background-size: auto, auto, auto, 36px 36px, 36px 36px;
+      linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: 36px 36px;
   }
 
   /* เส้นกราฟจำลองจางๆ ด้านหลังให้บรรยากาศหน้าจอมอนิเตอร์เทรด */
@@ -262,11 +259,10 @@ LOGIN_HTML = """<!DOCTYPE html>
     background: rgba(19, 23, 34, 0.88);
     border: 1px solid var(--border);
     border-radius: 10px;
-    backdrop-filter: blur(8px);
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--muted);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    box-shadow: none;
   }
   .t-status {
     display: inline-flex; align-items: center; gap: 7px;
@@ -275,7 +271,7 @@ LOGIN_HTML = """<!DOCTYPE html>
   }
   .live-dot {
     width: 7px; height: 7px; border-radius: 50%;
-    background: var(--bull); box-shadow: 0 0 8px var(--bull);
+    background: var(--bull); box-shadow: none;
     animation: pulseDot 2s ease-in-out infinite;
   }
   @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.92); } }
@@ -288,19 +284,18 @@ LOGIN_HTML = """<!DOCTYPE html>
 
   /* การ์ดล็อกอินหลัก */
   .card {
-    background: linear-gradient(180deg, rgba(23, 28, 40, 0.96) 0%, rgba(19, 23, 34, 0.98) 100%);
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 12px;
     padding: 22px 24px 20px;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    backdrop-filter: blur(12px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     position: relative;
     overflow: hidden;
   }
   .card::before {
     content: '';
-    position: absolute; top: 0; left: 0; right: 0; height: 3px;
-    background: linear-gradient(90deg, var(--warn) 0%, var(--accent) 55%, var(--bull) 100%);
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: var(--accent);
   }
 
   /* ส่วนหัวแบรนด์ */
@@ -309,7 +304,6 @@ LOGIN_HTML = """<!DOCTYPE html>
   /* โลโก้ candlesticks — inline SVG 56x56 (multi-pair: ทอง/น้ำเงิน/เขียว) ไม่มีฟอนต์ในโลโก้ */
   .au-logo {
     width: 56px; height: 56px; flex-shrink: 0;
-    filter: drop-shadow(0 4px 14px rgba(59, 130, 246, 0.22));
   }
   .au-logo svg { display: block; width: 100%; height: 100%; }
   .brand-title { min-width: 0; }
@@ -337,9 +331,9 @@ LOGIN_HTML = """<!DOCTYPE html>
   }
   .eng-line span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   .edot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-  .edot.ml { background: var(--accent); box-shadow: 0 0 6px rgba(76, 141, 255, 0.6); }
-  .edot.rb { background: var(--bull); box-shadow: 0 0 6px rgba(22, 199, 132, 0.6); }
-  .edot.fx { background: var(--warn); box-shadow: 0 0 6px rgba(232, 163, 61, 0.6); }
+  .edot.ml { background: var(--accent); }
+  .edot.rb { background: var(--bull); }
+  .edot.fx { background: var(--warn); }
 
   /* ฟอร์ม */
   .field { margin-bottom: 13px; }
@@ -386,16 +380,16 @@ LOGIN_HTML = """<!DOCTYPE html>
   button[type="submit"] {
     width: 100%; min-height: 46px; margin-top: 6px;
     padding: 12px 16px;
-    border: 1px solid rgba(76, 141, 255, 0.4); border-radius: 9px;
-    background: linear-gradient(135deg, var(--accent-strong) 0%, var(--accent) 100%);
+    border: 1px solid var(--accent); border-radius: 8px;
+    background: var(--accent);
     color: #fff; font-family: var(--font-body);
     font-size: 14.5px; font-weight: 600; letter-spacing: 0.02em;
     cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-    box-shadow: 0 6px 20px rgba(41, 98, 255, 0.35);
-    transition: transform 0.12s, box-shadow 0.15s, filter 0.15s;
+    box-shadow: none;
+    transition: transform 0.12s, filter 0.15s;
   }
-  button[type="submit"]:hover { filter: brightness(1.08); box-shadow: 0 8px 24px rgba(76, 141, 255, 0.45); }
+  button[type="submit"]:hover { filter: brightness(1.08); }
   button[type="submit"]:active { transform: translateY(1px); }
   button[type="submit"]:disabled { opacity: 0.7; cursor: wait; }
   button[type="submit"]:focus-visible { outline: 2px solid var(--text-bright); outline-offset: 2px; }
@@ -458,15 +452,9 @@ LOGIN_HTML = """<!DOCTYPE html>
 <body>
   <div class="bg-chart" aria-hidden="true">
     <svg viewBox="0 0 1440 320" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#4C8DFF" stop-opacity="0.28"/>
-          <stop offset="100%" stop-color="#4C8DFF" stop-opacity="0.0"/>
-        </linearGradient>
-      </defs>
-      <path d="M0,240 L120,225 L240,235 L360,190 L480,205 L600,155 L720,170 L840,120 L960,138 L1080,85 L1200,105 L1320,58 L1440,72 L1440,320 L0,320 Z" fill="url(#chartGrad)"/>
-      <path d="M0,240 L120,225 L240,235 L360,190 L480,205 L600,155 L720,170 L840,120 L960,138 L1080,85 L1200,105 L1320,58 L1440,72" fill="none" stroke="#4C8DFF" stroke-width="2" stroke-opacity="0.55"/>
-      <path d="M0,265 L180,250 L360,220 L540,210 L720,185 L900,160 L1080,130 L1260,105 L1440,95" fill="none" stroke="#E8A33D" stroke-width="1.5" stroke-dasharray="6 6" stroke-opacity="0.4"/>
+      <path d="M0,240 L120,225 L240,235 L360,190 L480,205 L600,155 L720,170 L840,120 L960,138 L1080,85 L1200,105 L1320,58 L1440,72 L1440,320 L0,320 Z" fill="rgba(61,123,255,0.10)"/>
+      <path d="M0,240 L120,225 L240,235 L360,190 L480,205 L600,155 L720,170 L840,120 L960,138 L1080,85 L1200,105 L1320,58 L1440,72" fill="none" stroke="#3D7BFF" stroke-width="2" stroke-opacity="0.55"/>
+      <path d="M0,265 L180,250 L360,220 L540,210 L720,185 L900,160 L1080,130 L1260,105 L1440,95" fill="none" stroke="#D9A441" stroke-width="1.5" stroke-dasharray="6 6" stroke-opacity="0.4"/>
     </svg>
   </div>
 

@@ -7,6 +7,7 @@ import { _candleTime, getLWLastIdx, initLWChart, lwAdx, lwBbL, lwBbM, lwBbU, lwC
 import { _bbArr, _emaArr, _normLW, _smaArr } from './seriesTransforms.js';
 import { adx, fractal, rsi } from '../../shared/lib/indicators.js';
 import { fetchJSON } from '../../shared/api/client.js';
+import { initChartTooltip } from './chartTooltip.js';
 
 let lastCandles=[];
 let chartInd={bb:true,ema:true,sma5:true,rsi:true,adx:true,fractal:true,vol:true,grip:false}; // C-9: vol overlay เปิด default
@@ -109,6 +110,7 @@ function drawLWChart(prices,markers,tf,opts){
   // (ต้องตั้งก่อน setData/fitContent เพื่อกัน callback แรก clamp ด้วยค่าเก่า)
   setLWBarCount(bars.length);
   initLWChart();
+  initChartTooltip();
   const needInit=!lwCandle;
   const sym=document.getElementById('chartSymbol')?.value||'';
   const fitKey=tf+'|'+sym;
@@ -191,20 +193,22 @@ function drawLWChart(prices,markers,tf,opts){
     }
     return cand;
   };
+  const placedSignalMarkers=[];
   const sigMarkerList=(markers||[]).filter(m=>m&&m.ts&&m.price!=null&&m.direction).map(m=>{
-    const barTime=snapToBar(m); if(barTime==null) return null;
-    const sysLabel=m.type==='ML'?'ML':m.importance===1?'IMP1':m.importance===2?'IMP2':'RBF';
-    // design_system C-3: สี marker = ทิศทาง (bull/bear) + รูปทรง ▲▼ — ตัดสีม่วง/น้ำเงินแยก ML/RB
-    // ระบบต้นทางบอกด้วยข้อความบน marker (ML/IMP1/IMP2/RBF) เสมอ (canvas ไม่รองรับ var() → ใช้ hex ของ token)
+    const barTime=snapToBar({t:m.ts}); if(barTime==null) return null;
+    // design_system C-3: สี marker = ทิศทาง (bull/bear) + รูปทรง ▲▼
+    // Redesign core: ไม่ใส่ข้อความบน canvas — รายละเอียดแสดงเมื่อแตะ marker/ใช้รายการสัญญาณแทน
     const color=m.direction==='CALL'?'#16C784':'#F0465C';
+    placedSignalMarkers.push({logical:barTimes.indexOf(barTime), time:barTime, raw:m});
     return {
       time:barTime,
       position:m.direction==='CALL'?'belowBar':'aboveBar',
       color,
       shape:m.direction==='CALL'?'arrowUp':'arrowDown',
-      text:sysLabel+' '+m.direction,
+      text:'',
     };
   }).filter(Boolean);
+  window._signalMarkersPlaced=placedSignalMarkers;
   // ── Fractal 15: จุดสูง=ส้ม(แนวต้าน) · จุดต่ำ=เขียว(แนวรับ) — ไม่ซ้ำกับสัญญาณ ──
   let fractalMarkers=[];
   if(ana&&chartInd.fractal&&bars.length>=16){ // C-10: fractal จุดสบายตาเฉพาะโหมดวิเคราะห์
@@ -311,10 +315,10 @@ function _showTrade(t){
   // C-9 (mockup): position pills สีทับเส้น ENTRY/SL/TP ที่เลือก — ขยับตาม price scale ผ่าน window.__lwRepill
   _pillData=[];
   if(t.entry!=null) _pillData.push({price:Number(t.entry),kind:'entry',
-    text:`${t.direction==='CALL'?'▲':'▼'} ENTRY ${Number(t.entry).toFixed(2)}`});
-  if(t.sl!=null) _pillData.push({price:Number(t.sl),kind:'sl',text:`SL − ${Number(t.sl).toFixed(2)}`});
-  if(t.tp1!=null) _pillData.push({price:Number(t.tp1),kind:'tp',text:`TP1 + ${Number(t.tp1).toFixed(2)}`});
-  if(t.tp2!=null) _pillData.push({price:Number(t.tp2),kind:'tp',text:`TP2 + ${Number(t.tp2).toFixed(2)}`});
+    text:`E ${Number(t.entry).toFixed(2)}`});
+  if(t.sl!=null) _pillData.push({price:Number(t.sl),kind:'sl',text:`SL ${Number(t.sl).toFixed(2)}`});
+  if(t.tp1!=null) _pillData.push({price:Number(t.tp1),kind:'tp',text:`T1 ${Number(t.tp1).toFixed(2)}`});
+  if(t.tp2!=null) _pillData.push({price:Number(t.tp2),kind:'tp',text:`T2 ${Number(t.tp2).toFixed(2)}`});
   _renderPills();
 }
 
@@ -325,11 +329,23 @@ function _renderPills(){
   let el=document.getElementById('posPills');
   if(!_pillData.length){ if(el) el.remove(); return; }
   if(!el){ el=document.createElement('div'); el.id='posPills'; el.className='pos-pills'; wrap.appendChild(el); }
-  el.innerHTML=_pillData.map(p=>{
-    const y=lwCandle.priceToCoordinate(p.price);
-    if(y==null) return '';
-    return `<span class="pos-pill ${p.kind}" style="top:${Math.round(y-9)}px">${p.text}</span>`;
-  }).join('');
+  // Redesign core: label อยู่ใน gutter ฝั่งขวาและกันซ้อนด้วยการเลื่อนลงทีละ 20px
+  const placed=_pillData.map(p=>({...p,y:lwCandle.priceToCoordinate(p.price)}))
+    .filter(p=>p.y!=null)
+    .sort((a,b)=>a.y-b.y);
+  const wrapH=Math.max(80,wrap.clientHeight||460);
+  const gap=20;
+  let next=6;
+  placed.forEach(p=>{
+    p.top=Math.min(Math.max(Math.round(p.y-9),next),wrapH-22);
+    next=p.top+gap;
+  });
+  // ถ้าชนล่าง ให้ดันกลับขึ้นจากล่างขึ้นบนโดยคงลำดับราคาเดิม
+  for(let i=placed.length-1,limit=wrapH-22;i>=0;i--){
+    placed[i].top=Math.min(placed[i].top,limit);
+    limit=placed[i].top-gap;
+  }
+  el.innerHTML=placed.map(p=>`<span class="pos-pill ${p.kind}" style="top:${p.top}px" title="${p.text}">${p.text}</span>`).join('');
 }
 window.__lwRepill=_renderPills;
 

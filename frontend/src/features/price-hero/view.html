@@ -1,0 +1,21 @@
+<!-- Price Hero — ราคาเด่นที่สุดของหน้าแรก ใช้ข้อมูลเดิมจาก refreshPrice (ไม่เพิ่ม API) -->
+<section class="price-hero" aria-label="ราคาตลาดล่าสุด">
+  <div class="ph-main">
+    <div class="ph-symbol">
+      <span class="ph-symbol-badge" id="phSymbolIc" aria-hidden="true">Au</span>
+      <div class="ph-symbol-text">
+        <div class="ph-symbol-name" id="phSymbol">XAUUSD</div>
+        <div class="ph-symbol-sub" id="phSymbolSub">ทองคำ · Gold Spot</div>
+      </div>
+    </div>
+    <div class="ph-price-wrap" aria-live="polite">
+      <div class="ph-price skel" id="tickerPrice">–</div>
+      <div class="ph-change skel" id="tickerChg">–</div>
+    </div>
+  </div>
+  <div class="ph-meta">
+    <span class="ph-countdown" title="เวลาที่เหลือจนถึงแท่งถัดไป"><i class="ti ti-clock-hour-3" aria-hidden="true"></i>ปิดแท่ง<b id="phCountdown">--:--</b></span>
+    <span>High 24h<b class="skel" id="pxDayHi">–</b></span>
+    <span>Low 24h<b class="skel" id="pxDayLo">–</b></span>
+  </div>
+</section>

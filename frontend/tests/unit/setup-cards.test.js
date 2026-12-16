@@ -65,3 +65,24 @@ describe('SHADOW V2 chip (Phase 2.3)', () => {
     expect(html).not.toContain('V2 ✓ ▼');
   });
 });
+
+describe('professional checklist (Redesign core)', () => {
+  it('แสดง checklist ครบ 11 ข้อรวม c11_ema_slope และสรุปผ่าน x/11', () => {
+    const details = Object.fromEntries([
+      'c1_fractal_sr', 'c2_bb_break', 'c3_rsi_ob_os', 'c4_rsi_div', 'c5_adx', 'c6_pa',
+      'c7_fractal_trend', 'c8_grip', 'c9_bb_width', 'c10_mtf', 'c11_ema_slope',
+    ].map((key) => [key, { frac: 1, note: 'ok' }]));
+    const html = renderSetupCompact({ ...baseRow, conditions_passed: 11, conditions_total: 11, details });
+    expect(html).toContain('11. EMA Slope');
+    expect(html).toContain('11/11');
+    expect((html.match(/class="check-row"/g) || []).length).toBe(11);
+  });
+
+  it('ไม่ใช้ emoji decoration ใน TIER/action หลัก', () => {
+    const html = renderSetupCompact({ ...baseRow, tier: 'FIRE' });
+    expect(html).toContain('พร้อมเข้า');
+    expect(html).not.toContain('🔥');
+    expect(html).not.toContain('⏳');
+    expect(html).not.toContain('🚨');
+  });
+});

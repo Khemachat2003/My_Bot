@@ -1,7 +1,7 @@
 /* shell: sidebar + content — ย้ายจาก index.html เดิม บรรทัด 88–103 */
   /* ═══ NAV — SIDEBAR ═══ */
-  .shell{display:grid; grid-template-columns:200px 1fr; grid-template-rows:1fr; flex:1; overflow:hidden; min-height:0;}
-  .sidebar{border-right:1px solid var(--border); background:var(--panel); padding:18px 0; overflow-y:auto; flex-shrink:0;}
+  .shell{display:grid; grid-template-columns:220px 1fr; grid-template-rows:1fr; flex:1; overflow:hidden; min-height:0;}
+  .sidebar{border-right:1px solid var(--border); background:var(--surface); padding:14px 0; overflow-y:auto; flex-shrink:0;}
   .nav-group{margin-bottom:20px;}
   .nav-group-label{font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.09em; font-weight:600; padding:0 18px; margin-bottom:8px;}
   .nav-item{
@@ -44,10 +44,8 @@
     }
     .bn-item .ti{font-size:20px;}
     .bn-item.active{color:var(--accent); background:var(--accent-dim);}
-    /* demo ไม่มี drawer — ซ่อน hamburger+sidebar, statusbar อยู่เหนือ bottom nav */
+    /* Bottom nav is the only mobile navigation; status lives in the topbar popover. */
     .nav-toggle{display:none !important;}
     .sidebar{display:none !important;}
     .shell{grid-template-columns:1fr !important;}
-    body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px));}
-    .statusbar{border-radius:0 0 0 0;}
   }

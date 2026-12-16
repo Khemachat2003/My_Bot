@@ -14,7 +14,7 @@ import { refreshMlRecentFeed, refreshMlTab } from '../features/ml-signals/index.
 import { checkNewSignals, refreshRecentSignalsLog } from '../features/notifications/index.js';
 import { refreshOverview } from '../features/overview/index.js';
 import { refreshMtfTab, refreshSetupAll, refreshSetupMini, refreshSetupTab } from '../features/setup-signals/index.js';
-import { refreshHeaderSignals, updateClock } from '../features/status-bar/index.js';
+import { refreshHeaderSignals, setConnectionStatus, updateClock } from '../features/status-bar/index.js';
 import { refreshWatchlist } from '../features/watchlist/index.js';
 import { ensureMarkers } from '../shared/lib/markersCache.js';
 import { markPollSuccess } from './staleBadge.js';
@@ -30,9 +30,28 @@ const TAB_GROUPS = {
   log: [refreshRecentSignalsLog],
 };
 
+// Redesign core: รอบหลัง prime ยิงเฉพาะ sub-tab ที่เปิดอยู่ (ลด request บนมือถือ)
+const SUBTAB_GROUPS = {
+  signals: {
+    ml: [refreshMlTab],
+    setup: [refreshSetupTab, refreshSetupAll, refreshMtfTab],
+  },
+  performance: {
+    journal: [refreshJournalTab, refreshJournalMoney],
+    cfd: [refreshCFDPaper],
+  },
+  log: {
+    siglog: [refreshRecentSignalsLog],
+  },
+};
+
 function activeTab() {
   const el = document.querySelector('.nav-item.active[data-tab]');
   return el ? el.dataset.tab : 'overview';
+}
+
+function activeSubtab(tab) {
+  return document.querySelector(`#tab-${tab} .subtab.active`)?.dataset.subtab || '';
 }
 
 // ทุกแท็บ: topbar (M1/M5 + ราคา) ต้องสดเสมอ
@@ -46,14 +65,16 @@ async function refreshAll() {
   updateClock();
   // รอบแรกหลังโหลดหน้า: ยิงครบทุกแผงหนึ่งครั้ง เพื่อให้ข้อมูลทุกแท็บพร้อมก่อนสลับ
   // (รอบถัดไปเหลือเฉพาะแท็บที่เปิดอยู่ — ลด request ~60-70%)
-  const fns = [...ALWAYS, ...(primed
-    ? (TAB_GROUPS[activeTab()] || TAB_GROUPS.overview)
-    : Object.values(TAB_GROUPS).flat())];
+  const tab = activeTab();
+  const scoped = SUBTAB_GROUPS[tab]?.[activeSubtab(tab)] || TAB_GROUPS[tab] || TAB_GROUPS.overview;
+  const fns = [...ALWAYS, ...(primed ? scoped : Object.values(TAB_GROUPS).flat())];
   primed = true;
   // allSettled: แผงหนึ่งพัง ห้ามลากทั้งรอบ (เดิม Promise.all → reject ทิ้ง → รอบถัดไปก็พังตาม)
   const results = await Promise.allSettled(fns.map((fn) => fn()));
   // stale badge: มีแผงไหนตอบสำเร็จถือว่าข้อมูลสด — ถ้าทุกแผงล่ม (API ล่ม) จะไม่ mark → badge ขึ้น
-  if (results.some((r) => r.status === 'fulfilled')) markPollSuccess();
+  const anyOk = results.some((r) => r.status === 'fulfilled');
+  setConnectionStatus(anyOk ? 'live' : 'offline');
+  if (anyOk) markPollSuccess();
   checkNewSignals();
 }
 
@@ -61,7 +82,7 @@ async function refreshAll() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
 // C-8: กดเปลี่ยนแท็บ sidebar → refresh แผงของแท็บใหม่ทันที (ข้อมูลไม่ค้างจากตอนที่ยังไม่เคยเปิด)
 document.addEventListener('click', (e) => {
-  const nav = e.target instanceof Element ? e.target.closest('.nav-item[data-tab]') : null;
+  const nav = e.target instanceof Element ? e.target.closest('.nav-item[data-tab], .subtab[data-subtab]') : null;
   if (nav) setTimeout(refreshAll, 0);
 });
 

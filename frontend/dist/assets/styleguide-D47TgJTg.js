@@ -1,0 +1,1 @@
+import{t as e}from"./accordion-Bp5DtBz_.js";e();

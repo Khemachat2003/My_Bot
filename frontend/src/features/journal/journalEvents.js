@@ -20,7 +20,7 @@ document.getElementById('btnSaveSettings').addEventListener('click', async ()=>{
         stake:parseFloat(document.getElementById('setStake').value),
         currency:document.getElementById('setCurrency').value,
       })});
-    if(res.ok){ st.textContent='บันทึกแล้ว ✓'; await refreshJournalMoney(); }
+    if(res.ok){ st.textContent='บันทึกแล้ว'; await refreshJournalMoney(); }
     else st.textContent='บันทึกไม่สำเร็จ — ตรวจข้อมูล';
   }catch(e){ st.textContent='บันทึกไม่สำเร็จ — connection error'; }
   setTimeout(()=>st.textContent='',3000);

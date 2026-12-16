@@ -1,7 +1,6 @@
-/* styles/index.css — รวม CSS ทุกไฟล์ "ตามลำดับเดิม" (cascade เหมือน <style> ก้อนเดิมทุกกฎ) */
-/* เพิ่มไฟล์ใหม่ = แทรกตามลำดับที่ต้องการ override — ห้ามสลับลำดับเดิมโดยไม่ตรวจ screenshot */
-@import '../vendor/fonts/fonts.css'; /* self-host woff2 (Phase C-1) — ห้าม Google Fonts CDN */
-@import './tokens.css';
+/* styles/index.css - CSS import order (legacy cascade order + professional overrides last) */
+/* Do not reorder legacy imports without visual testing. */
+@import '../vendor/fonts/fonts.css';
 @import './tokens.css';
 @import './global.css';
 @import '../features/status-bar/topbar.css';
@@ -12,18 +11,18 @@
 @import '../features/watchlist/watchlist.css';
 @import '../features/chart/chart-panel.css';
 @import '../features/overview/side-col.css';
-@import '../features/status-bar/statusbar.css';
 @import '../features/chart/chart-fullscreen.css';
 @import '../features/gauges/gauges.css';
-@import '../features/hero/hero.css'; /* C-8 ชุด B: Hero Signal Card — class ใหม่ทั้งหมด ต่อท้ายกัน override */
+@import '../features/hero/hero.css';
 @import '../shared/ui/tables.css';
 @import '../features/setup-signals/setup-guide.css';
 @import '../features/ml-signals/feed.css';
-@import '../features/notifications/history.css'; /* C-8: timeline ledger หน้าประวัติ — class ใหม่ tl-… ต่อท้าย */
-@import '../features/setup-signals/mtf.css'; /* C-13: หน้า MTF สรุป — class ใหม่ mtf-… ต่อท้าย */
+@import '../features/notifications/history.css';
+@import '../features/setup-signals/mtf.css';
 @import '../features/cfd/open-trades.css';
-@import '../features/cfd/cfd.css'; /* C-8: CFD pane redesign — class ใหม่ cfd-… / ot-… ต่อท้าย */
+@import '../features/cfd/cfd.css';
 @import './responsive.css';
 @import '../shared/ui/report-layout.css';
 @import '../features/overview/overview-bottom.css';
-@import '../features/journal/journal.css'; /* C-8: ตารางผลรายวันพรีเมียม — class dl-… ต่อท้าย */
+@import '../features/journal/journal.css';
+@import './professional.css'; /* must stay last */
