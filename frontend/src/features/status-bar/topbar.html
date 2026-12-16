@@ -31,24 +31,24 @@
     </span>
   </div>
 
-  <!-- price head (mockup): ราคาใหญ่ + chg ลูกศร -->
+  <!-- price head (mockup): ราคาใหญ่ + chg ลูกศร — Phase 2.2: .skel รอโหลด (JS เขียน className ทับ → เคลียร์เอง) -->
   <div class="price-head">
-    <span class="price" id="tickerPrice">–</span>
-    <span class="chg" id="tickerChg"></span>
+    <span class="price skel" id="tickerPrice"></span>
+    <span class="chg skel" id="tickerChg"></span>
   </div>
 
   <!-- px-meta (mockup): LIVE + สูง/ต่ำช่วง 24 ชม. (คำนวณจากแท่งเทียนที่โหลด — ไม่เพิ่ม request) -->
   <div class="px-meta">
     <span class="px-live"><span class="live-dot"></span>LIVE</span>
-    <span class="px-hl">สูง/ต่ำ <b id="pxDayHi">–</b> / <b id="pxDayLo">–</b></span>
+    <span class="px-hl">สูง/ต่ำ <b id="pxDayHi" class="skel"></b> / <b id="pxDayLo" class="skel"></b></span>
   </div>
 
   <div class="spacer"></div>
   <div class="topstat">
-    <div class="ts">M1<br><b id="hM1">–</b></div>
-    <div class="ts">M5<br><b id="hM5">–</b></div>
-    <div class="ts">Session<br><b id="hSession">–</b></div>
-    <div class="ts">UTC<br><b id="hUtc">–</b></div>
+    <div class="ts">M1<br><b id="hM1" class="skel"></b></div>
+    <div class="ts">M5<br><b id="hM5" class="skel"></b></div>
+    <div class="ts">Session<br><b id="hSession" class="skel"></b></div>
+    <div class="ts">UTC<br><b id="hUtc" class="skel"></b></div>
   </div>
   <a class="logout" href="/logout">ออกจากระบบ</a>
 </div>

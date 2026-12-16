@@ -42,8 +42,11 @@ async function refreshOverview(){
   try{
     const reg=await fetchJSON('/api/models');
     const m1=reg.find(r=>r.model_key==='M1'), m5=reg.find(r=>r.model_key==='M5');
+    // Phase 2.2: else เขียน "–" แบบเดิม (class ปกติ) — เคลียร์ skeleton กันเต้นตลอดไป โดยไม่แต่ภาพ baseline
     if(m1){ elTextCls('ovModelM1',m1.version,'val purple'); elText('ovModelM1Sub',`AUC ${m1.auc_test} · conf ${m1.chosen_conf}`); }
+    else{ elTextCls('ovModelM1','–','val'); elText('ovModelM1Sub','–'); }
     if(m5){ elTextCls('ovModelM5',m5.version,'val purple'); elText('ovModelM5Sub',`AUC ${m5.auc_test} · conf ${m5.chosen_conf}`); }
+    else{ elTextCls('ovModelM5','–','val'); elText('ovModelM5Sub','–'); }
   }catch(e){}
 }
 

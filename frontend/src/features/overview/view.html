@@ -13,14 +13,14 @@
       </div>
     </div>
 
-    <!-- C-8 readout: span .val (JS set ค่า+สี) + แถบสีบนแยกกลุ่ม ML/Setup/Model -->
+    <!-- C-8 readout: span .val (JS set ค่า+สี) + แถบสีบนแยกกลุ่ม ML/Setup/Model · Phase 2.2: .skel = skeleton รอโหลด -->
     <div class="ov-status-bar">
-      <div class="ov-stat"><span class="ov-stat-lbl">ML Winrate</span><span class="val" id="ovMlWinrate">–</span><span class="ov-stat-sub" id="ovMlWinrateSub">รอสัญญาณ...</span></div>
-      <div class="ov-stat"><span class="ov-stat-lbl">ML Margin</span><span class="val" id="ovMlMargin">–</span><span class="ov-stat-sub" id="ovMlN">–</span></div>
-      <div class="ov-stat"><span class="ov-stat-lbl">Setup Winrate</span><span class="val" id="ovSetWinrate">–</span><span class="ov-stat-sub" id="ovSetWinrateSub">รอสัญญาณ...</span></div>
-      <div class="ov-stat"><span class="ov-stat-lbl">Setup Margin</span><span class="val" id="ovSetMargin">–</span><span class="ov-stat-sub" id="ovSetN">–</span></div>
-      <div class="ov-stat"><span class="ov-stat-lbl">Model M1</span><span class="val" id="ovModelM1">–</span><span class="ov-stat-sub" id="ovModelM1Sub">–</span></div>
-      <div class="ov-stat"><span class="ov-stat-lbl">Model M5</span><span class="val" id="ovModelM5">–</span><span class="ov-stat-sub" id="ovModelM5Sub">–</span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">ML Winrate</span><span class="val skel" id="ovMlWinrate"></span><span class="ov-stat-sub skel" id="ovMlWinrateSub"></span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">ML Margin</span><span class="val skel" id="ovMlMargin"></span><span class="ov-stat-sub skel" id="ovMlN"></span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">Setup Winrate</span><span class="val skel" id="ovSetWinrate"></span><span class="ov-stat-sub skel" id="ovSetWinrateSub"></span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">Setup Margin</span><span class="val skel" id="ovSetMargin"></span><span class="ov-stat-sub skel" id="ovSetN"></span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">Model M1</span><span class="val skel" id="ovModelM1"></span><span class="ov-stat-sub skel" id="ovModelM1Sub"></span></div>
+      <div class="ov-stat"><span class="ov-stat-lbl">Model M5</span><span class="val skel" id="ovModelM5"></span><span class="ov-stat-sub skel" id="ovModelM5Sub"></span></div>
     </div>
     <div class="ov-bottom">
       <div class="panel ov-equity-panel">
@@ -36,7 +36,10 @@
       </div>
       <div class="panel ov-feed-panel">
         <h3><span class="ph green"></span>สัญญาณล่าสุด</h3>
-        <div id="mlRecentFeed" style="max-height:310px;overflow-y:auto;"></div>
+        <div id="mlRecentFeed" style="max-height:310px;overflow-y:auto;">
+          <!-- Phase 2.2: skeleton รอโหลด — ถูกแทนที่อัตโนมัติเมื่อ refreshMlRecentFeed render แถวจริง -->
+          <div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>
+        </div>
       </div>
     </div>
   </section>

@@ -11,6 +11,10 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__snapshots__/{arg}{ext}',
   timeout: 120_000,
   workers: 1,
+  // flake ที่มีอยู่เดิม (จดใน WORKLOG ตั้งแต่ พ.ย. + comment C-7 ใน dashboard.spec.js):
+  //   canvas กราฟ/แกนราคา เบี่ยง 1-2px ระหว่าง run จาก timing การ layout ครั้งแรก (fonts/rAF)
+  //   → รันซ้ำผ่านเสมอ → ให้ retry 1 ครั้งอัตโนมัติ แทนการ mask ทั้งโซนกราฟ (mask จะทำให้ตรวจกราฟไม่ได้เลย)
+  retries: 1,
   reporter: [['list']],
   expect: { toHaveScreenshot: { maxDiffPixels: 0, animations: 'disabled', caret: 'hide' } },
   use: {

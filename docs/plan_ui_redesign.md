@@ -88,6 +88,18 @@
 
 ---
 
+### Phase 2.5 — โหมดสว่าง (Light Mode) — *เสนอไว้ ยังไม่ทำ (ผู้ใช้ถามเรื่องธีม 15 ธ.ค. 2026)*
+
+**คำแนะนำที่ตอบผู้ใช้ไปแล้ว:** ธีมเข้มเป็น default ที่ถูกต้องตามมาตรฐานอุตสาหกรรมเทรด (TradingView/Bloomberg/Binance) — การมอนิเตอร์เกิดช่วงกลางคืนตามเวลาไทย + ประหยัดแบต OLED + สีเทียน contrast สูง · โหมดสว่างมีคุณค่าเฉพาะ **อ่านกลางแจ้ง/แสงจ้า**
+
+ขอบเขตงานเมื่อถึงเวลาทำ (ทำหลัง 2.2–2.4 เสร็จ เพื่อ refactor ครั้งเดียวจบ):
+1. **Token refactor:** ย้ายสี hard-code ที่เหลือ (rgba/hex ใน CSS ของแต่ละ feature + สีกราฟใน JS: grid/axis/crosshair/watermark ของ LWC) เข้า `tokens.css` ชุด `[data-theme='light']`
+2. **Toggle UI:** ปุ่มบน topbar — มืด/สว่าง/**ตามระบบ** (`prefers-color-scheme`) จำใน localStorage
+3. **Visual test:** baseline 2 ชุด (dark/light) — spec เพิ่ม describe ต่อธีม
+4. **หน้า login:** ปรับตามธีมที่เลือกด้วย (ผ่าน cookie/localStorage ก่อนล็อกอิน)
+
+---
+
 ## 4. เกณฑ์ตรวจสอบความปลอดภัย (Safety Checklist ตาม AGENTS.md)
 
 - [x] **กฎเหล็กข้อ 1:** ไม่แตะ `executor/`, `setup_scorer.py`, `setup_feed.py`, `notifier.py`, `indicators.py`

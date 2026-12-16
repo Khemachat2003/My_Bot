@@ -55,8 +55,8 @@ async function refreshPrice(showLoading=false){
       if(win.length){
         const hi=Math.max(...win.map(b=>b.h)), lo=Math.min(...win.map(b=>b.l));
         const hiEl=document.getElementById('pxDayHi'), loEl=document.getElementById('pxDayLo');
-        if(hiEl) hiEl.textContent=hi.toFixed(2);
-        if(loEl) loEl.textContent=lo.toFixed(2);
+        if(hiEl){ hiEl.textContent=hi.toFixed(2); hiEl.classList.remove('skel'); }
+        if(loEl){ loEl.textContent=lo.toFixed(2); loEl.classList.remove('skel'); }
       }
     }catch(e){}
     // C-9 (mockup): sym chip — ชื่อย่อ + label จาก symbols.json

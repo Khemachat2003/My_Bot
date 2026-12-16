@@ -13,6 +13,27 @@
   ::-webkit-scrollbar-thumb:hover{background:#34446c;}
   .mono{font-family:var(--num); font-variant-numeric:tabular-nums;}
 
+  /* ═══ Phase 2.2 (ชุด D): skeleton shimmer — สถานะรอโหลดแทนขีด "–" นิ่ง ═══
+     JS เขียนค่าจริงผ่าน domText helpers → className ถูก overwrite หรือ elText ถอด .skel เอง */
+  .skel{
+    display:inline-block; min-width:3.4em; max-width:100%; height:1em;
+    border-radius:5px; background:var(--surface-alt); overflow:hidden;
+    position:relative; vertical-align:-2px; line-height:1;
+  }
+  .skel::after{
+    content:''; position:absolute; inset:0; transform:translateX(-100%);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent);
+    animation:skelSweep 1.4s ease-in-out infinite;
+  }
+  @keyframes skelSweep{to{transform:translateX(100%);}}
+  .skel-row{height:38px;border-radius:9px;margin-bottom:8px;background:var(--surface-alt);position:relative;overflow:hidden;}
+  .skel-row::after{
+    content:''; position:absolute; inset:0; transform:translateX(-100%);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent);
+    animation:skelSweep 1.4s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce){ .skel::after,.skel-row::after{animation:none;} }
+
   /* C-8 premium: ambient glow — แสงนวลมุมบน (accent) + ขอบล่างซ้าย (bull) ให้พื้นหลังมีมิติ
      pointer-events:none + z-index ต่ำ → ไม่บังคลิก/ไม่ทับเนื้อหา, append-only */
   body::before{content:''; position:fixed; inset:0; z-index:-1; pointer-events:none;

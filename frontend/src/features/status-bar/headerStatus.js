@@ -7,6 +7,7 @@ async function refreshHeaderSignals(){
   try{
     const latest=await fetchJSON('/api/ml/latest');
     const sigEl=(id,g)=>{ const el=document.getElementById(id);
+      el.classList.remove('skel'); // Phase 2.2: เคลียร์ skeleton เมื่อข้อมูลถึง
       if(!g) el.textContent='–';
       else {
         const c=(g.confidence||0)*100;
@@ -20,9 +21,13 @@ async function refreshHeaderSignals(){
 }
 
 function updateClock(){
-  document.getElementById('hUtc').textContent=new Date().toISOString().substring(11,19);
+  const utcEl=document.getElementById('hUtc');
+  utcEl.textContent=new Date().toISOString().substring(11,19);
+  utcEl.classList.remove('skel'); // Phase 2.2: เคลียร์ skeleton
   const h=new Date().getUTCHours();
-  document.getElementById('hSession').textContent=h>=12&&h<21?'NY':(h>=7&&h<16?'London':(h>=0&&h<8?'Asia':'อื่นๆ'));
+  const sesEl=document.getElementById('hSession');
+  sesEl.textContent=h>=12&&h<21?'NY':(h>=7&&h<16?'London':(h>=0&&h<8?'Asia':'อื่นๆ'));
+  sesEl.classList.remove('skel'); // Phase 2.2: เคลียร์ skeleton
 }
 
 
