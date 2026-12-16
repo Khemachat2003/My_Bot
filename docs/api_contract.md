@@ -35,7 +35,7 @@
 | Method | Path | ข้อมูลเข้า | คืน |
 |---|---|---|---|
 | GET | `/api/signals` | `limit`(≤1000), `symbol?` | รายการสัญญาณ (ล่าสุดก่อน) — schema ตาม `db.fetch_recent_setup_signals` |
-| GET | `/api/signals/markers` | `symbol`, `limit`(≤200) | markers สำหรับกราฟ (entry/SL/TP/ผล) |
+| GET | `/api/signals/markers` | `symbol`, `limit`(≤200) | markers สำหรับกราฟ (entry/SL/TP/ผล) — กรองตาม `symbol` (SETUP ตามคอลัมน์ symbol · ML เฉพาะ `DERIV_SYMBOL`) + แนบ field `symbol` ของ marker |
 | GET | `/api/ticktouch/stats` | - | สถิติ research แตะ EMA200 3 เคส + น้ำหนัก checklist |
 | GET | `/api/stats` | `payout`(0.82) | winrate รวม + Wilson CI + margin |
 | GET | `/api/stats/by_timeframe` | `payout` | `{M1: {...}, M5: {...}}` |

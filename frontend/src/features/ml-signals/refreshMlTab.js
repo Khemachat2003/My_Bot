@@ -36,9 +36,10 @@ async function refreshMlTab(){
   }catch(e){}
   try{
     // C-4: ดึง markers คู่ไปกับ rows (แคชสด → no-op) — SL/TP/R:R อ่านจาก markers เดียวกับกราฟ
+    // ML เทรดเฉพาะ XAUUSD → ต้องขอ marker ของ XAUUSD เสมอ (ไม่ผูกกับ symbol ที่เปิดบนกราฟ)
     const [rows,markers]=await Promise.all([
       fetchJSON('/api/ml/signals?limit=100'),
-      ensureMarkers(),
+      ensureMarkers('frxXAUUSD'),
     ]);
     const body=document.querySelector('#mlFullTable tbody');
     const empty=document.getElementById('mlEmpty');

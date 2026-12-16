@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from fastapi import APIRouter, Depends, Query
 
@@ -12,6 +13,11 @@ from backend import db, setup_db
 from backend.api import require_auth
 
 router = APIRouter()
+
+
+def _ml_signal_symbol() -> str:
+    """ML model เทรน/เทรดเฉพาะ symbol หลัก (DERIV_SYMBOL) — markers ML ต้องอยู่เฉพาะกราฟนั้น"""
+    return (os.getenv("DERIV_SYMBOL") or "frxXAUUSD").strip()
 
 
 @router.get("/api/signals")
@@ -35,9 +41,14 @@ def get_signal_markers(
     limit: int = Query(50, ge=1, le=200),
     _auth=Depends(require_auth),
 ):
-    """ส่งสัญญาณทั้ง SETUP + ML + CFD สำหรับแสดง entry markers + levels บนกราฟ"""
+    """ส่งสัญญาณทั้ง SETUP + ML + CFD สำหรับแสดง entry markers + levels บนกราฟ
+
+    กรองตาม symbol ที่ขอ: SETUP มีคอลัมน์ symbol ในตาราง; ML เทรดเฉพาะ
+    DERIV_SYMBOL (ตาราง ml_signals ไม่มีคอลัมน์ symbol) → คืน ML เฉพาะกราฟของ symbol นั้น
+    """
     setup_rows = db.fetch_recent_setup_signals(limit=limit, symbol=symbol, exclude_tick=True)
-    ml_rows = db.fetch_recent_ml_signals(limit=limit)
+    ml_symbol = _ml_signal_symbol()
+    ml_rows = db.fetch_recent_ml_signals(limit=limit) if symbol == ml_symbol else []
 
     # CFD trades: PENDING + resolved → map signal_id → cfd data
     conn = db.get_conn()
@@ -75,6 +86,7 @@ def get_signal_markers(
                 "pnl": cfd.get("pnl"),
                 "cfd_result": cfd.get("result"),
             }
+        m["symbol"] = r.get("symbol") or symbol
         markers.append(m)
     for r in ml_rows:
         m = {
@@ -96,6 +108,7 @@ def get_signal_markers(
                 "pnl": cfd.get("pnl"),
                 "cfd_result": cfd.get("result"),
             }
+        m["symbol"] = ml_symbol
         markers.append(m)
     markers.sort(key=lambda x: x.get("ts") or "", reverse=True)
     return markers[:limit]

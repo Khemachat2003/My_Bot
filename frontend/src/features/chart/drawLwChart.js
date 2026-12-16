@@ -8,6 +8,7 @@ import { _bbArr, _emaArr, _normLW, _smaArr } from './seriesTransforms.js';
 import { adx, fractal, rsi } from '../../shared/lib/indicators.js';
 import { fetchJSON } from '../../shared/api/client.js';
 import { initChartTooltip } from './chartTooltip.js';
+import { fractalMarkerStyle, signalMarkerStyle } from './markerStyle.js';
 
 let lastCandles=[];
 let chartInd={bb:true,ema:true,sma5:true,rsi:true,adx:true,fractal:true,vol:true,grip:false}; // C-9: vol overlay เปิด default
@@ -196,28 +197,23 @@ function drawLWChart(prices,markers,tf,opts){
   const placedSignalMarkers=[];
   const sigMarkerList=(markers||[]).filter(m=>m&&m.ts&&m.price!=null&&m.direction).map(m=>{
     const barTime=snapToBar({t:m.ts}); if(barTime==null) return null;
-    // design_system C-3: สี marker = ทิศทาง (bull/bear) + รูปทรง ▲▼
+    // markerStyle: RB เขียว/แดง · ML ฟ้า/ม่วง — แยกจาก fractal (วงกลมทอง/เทา)
     // Redesign core: ไม่ใส่ข้อความบน canvas — รายละเอียดแสดงเมื่อแตะ marker/ใช้รายการสัญญาณแทน
-    const color=m.direction==='CALL'?'#16C784':'#F0465C';
     placedSignalMarkers.push({logical:barTimes.indexOf(barTime), time:barTime, raw:m});
     return {
       time:barTime,
-      position:m.direction==='CALL'?'belowBar':'aboveBar',
-      color,
-      shape:m.direction==='CALL'?'arrowUp':'arrowDown',
+      ...signalMarkerStyle(m),
       text:'',
     };
   }).filter(Boolean);
   window._signalMarkersPlaced=placedSignalMarkers;
-  // ── Fractal 15: จุดสูง=ส้ม(แนวต้าน) · จุดต่ำ=เขียว(แนวรับ) — ไม่ซ้ำกับสัญญาณ ──
+  // ── Fractal 15: วงกลมทอง(สูง/ต้าน) · วงกลมเทา(ต่ำ/รับ) — คนละรูป/สีกับลูกศรสัญญาณ RB/ML ──
   let fractalMarkers=[];
   if(ana&&chartInd.fractal&&bars.length>=16){ // C-10: fractal จุดสบายตาเฉพาะโหมดวิเคราะห์
     const nd=bars.map((b,i)=>({o:b.open,h:b.high,l:b.low,c:b.close,i}));
     fractalMarkers=fractal(nd,7,7).map(p=>({
       time:bars[p.i].time,
-      position:p.t==='H'?'aboveBar':'belowBar',
-      color:p.t==='H'?'#FF9800':'#26A69A',   // High=ส้ม / Low=เขียว — ใช้สีที่มีอยู่แล้วในระบบ
-      shape:p.t==='H'?'arrowDown':'arrowUp',
+      ...fractalMarkerStyle(p.t),
       text:'',
     }));
   }

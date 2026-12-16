@@ -8,6 +8,7 @@ import { setMarkersCache } from '../../shared/lib/markersCache.js';
 import { symbolList } from '../watchlist/index.js';
 import { updatePriceHeroSymbol } from '../price-hero/index.js';
 import { clearChartState, setChartState } from './chartState.js';
+import { filterMarkersForSymbol } from './markerStyle.js';
 
 async function refreshPrice(showLoading=false){
   try{
@@ -25,7 +26,7 @@ async function refreshPrice(showLoading=false){
     }
     // fetch candles + markers พร้อมกัน → เปลี่ยน TF เร็วขึ้น
     // C-4: markers ที่ได้ถูก setMarkersCache ไว้ให้ตารางสัญญาณอ่านด้วย (ไม่ต้องยิง API ซ้ำ)
-    const [[prices,markers]]=await Promise.all([
+    const [[prices,rawMarkers]]=await Promise.all([
       Promise.all([
         (async()=>{
           // C-17: count ตามประวัติที่ผู้ใช้ขยาย (load-more ฝั่งซ้าย) — เปลี่ยน TF/symbol
@@ -35,9 +36,10 @@ async function refreshPrice(showLoading=false){
           if(Array.isArray(p)&&p.length<30) p=await fetchJSON('/api/candles?tf='+tf+'&count=1000&symbol='+encodeURIComponent(sym));
           return p;
         })(),
-        fetchJSON('/api/signals/markers?symbol='+encodeURIComponent(sym)+'&limit=50').then(m=>{ setMarkersCache(m); return m; }).catch(()=>window._signalMarkers||[])
+        fetchJSON('/api/signals/markers?symbol='+encodeURIComponent(sym)+'&limit=50').then(m=>{ const clean=filterMarkersForSymbol(m,sym); setMarkersCache(clean,sym); return clean; }).catch(()=>window._signalMarkers||[])
       ])
     ]);
+    const markers=filterMarkersForSymbol(rawMarkers,sym);
     if(wrap) wrap.classList.remove('loading');
     if(!prices||!prices.length){
       if(!wrap?.dataset.hasData) setChartState('error','ไม่มีข้อมูลกราฟ','ระบบยังไม่มีแท่งราคาของสัญลักษณ์นี้',true);

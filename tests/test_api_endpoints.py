@@ -116,8 +116,30 @@ def test_markers_shape_with_cfd(api_client):
     for key in ("type", "ts", "price", "direction", "result", "id"):
         assert key in m
     assert m["type"] == "SETUP" and m["id"] == sid
+    assert m["symbol"] == "frxXAUUSD"
     for key in ("effective_entry", "sl", "tp1", "tp2", "pnl", "cfd_result"):
         assert key in m["cfd"]
+
+
+def test_markers_filter_by_symbol_and_tag_symbol(api_client, monkeypatch):
+    """ML ต้องไม่หลุดไปกราฟ symbol อื่น + ทุก marker ต้องมี field symbol ของตัวเอง"""
+    monkeypatch.setenv("DERIV_SYMBOL", "frxXAUUSD")
+    eur_id = _seed_setup_signal(symbol="frxEURUSD", direction="PUT")
+    xau_id = _seed_setup_signal(symbol="frxXAUUSD", direction="CALL")
+    ml_id = _seed_ml_signal(direction="PUT")
+
+    r = api_client.get("/api/signals/markers", params={"symbol": "frxEURUSD", "limit": 50})
+    assert r.status_code == 200
+    eur_markers = r.json()
+    assert [(m["type"], m["id"]) for m in eur_markers] == [("SETUP", eur_id)]
+    assert eur_markers[0]["symbol"] == "frxEURUSD"
+
+    r = api_client.get("/api/signals/markers", params={"symbol": "frxXAUUSD", "limit": 50})
+    assert r.status_code == 200
+    by_key = {(m["type"], m["id"]): m for m in r.json()}
+    assert set(by_key) == {("SETUP", xau_id), ("ML", ml_id)}
+    assert by_key[("SETUP", xau_id)]["symbol"] == "frxXAUUSD"
+    assert by_key[("ML", ml_id)]["symbol"] == "frxXAUUSD"
 
 
 def test_ticktouch_stats_keys(api_client):

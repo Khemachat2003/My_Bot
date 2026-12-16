@@ -32,8 +32,9 @@ function _markerHtml(marker) {
   const m = marker.raw || {};
   const dirCls = m.direction === 'CALL' ? 'var(--bull)' : 'var(--bear)';
   const source = m.type === 'ML' ? 'ML' : 'Rule-Based';
+  const symbol = m.symbol ? ` · ${String(m.symbol).replace(/^frx/, '')}` : '';
   const extra = m.type === 'ML' && m.confidence != null ? ` · Conf <b>${(m.confidence * 100).toFixed(1)}%</b>` : '';
-  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · ${_fmtTime(marker.time)}${extra}`;
+  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source}${symbol} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · ${_fmtTime(marker.time)}${extra}`;
 }
 
 function _showNearestMarker(param) {

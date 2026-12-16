@@ -79,4 +79,15 @@ describe('ensureMarkers', () => {
     await expect(ensureMarkers()).resolves.toEqual(MARKERS);
     expect(fetchJSON).toHaveBeenCalledWith('/api/signals/markers?symbol=frxEURUSD&limit=50', 2500);
   });
+  it('แคชแยกตาม symbol — ตาราง ML ขอ marker XAUUSD ได้แม้กราฟเปิด EURUSD', async () => {
+    globalThis.document = { getElementById: () => ({ value: 'frxEURUSD' }) };
+    const EUR_MARKERS = [{ type: 'SETUP', id: 2, symbol: 'frxEURUSD', cfd: {} }];
+    fetchJSON.mockImplementation((url) => Promise.resolve(url.includes('frxEURUSD') ? EUR_MARKERS : MARKERS));
+    setMarkersCache(EUR_MARKERS, 'frxEURUSD');
+    await expect(ensureMarkers()).resolves.toEqual(EUR_MARKERS);
+    await expect(ensureMarkers('frxXAUUSD')).resolves.toEqual(MARKERS);
+    expect(fetchJSON).toHaveBeenCalledTimes(1);
+    expect(fetchJSON).toHaveBeenCalledWith(MARKERS_URL, 2500);
+    expect(cachedMarkers('frxEURUSD')).toEqual(EUR_MARKERS);
+  });
 });
