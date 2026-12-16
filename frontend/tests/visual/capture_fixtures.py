@@ -46,6 +46,11 @@ URLS = [
     "/api/signals/markers?symbol=frxXAUUSD&limit=50",
     "/api/candles?tf=1m&count=300&symbol=frxXAUUSD",
     "/api/candles?tf=1m&count=1000&symbol=frxXAUUSD",
+    "/api/ema200-lab/status?symbol=frxXAUUSD&tf=M5",
+    "/api/ema200-lab/summary?tf=M5",
+    "/api/ema200-lab/profiles?tf=M5&event_type=retest_hold_long",
+    "/api/ema200-lab/events?limit=20",
+    "/api/ema200-lab/events?limit=1&symbol=frxXAUUSD&tf=M5&status=resolved",
 ]
 
 

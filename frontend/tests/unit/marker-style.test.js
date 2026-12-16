@@ -5,6 +5,7 @@ import {
   MARKER_COLORS,
   filterMarkersForSymbol,
   fractalMarkerStyle,
+  markerBarShiftSec,
   signalMarkerStyle,
 } from '../../src/features/chart/markerStyle.js';
 
@@ -60,6 +61,19 @@ describe('fractalMarkerStyle — คนละรูปกับลูกศร�
     });
     expect(fractalMarkerStyle('H').shape).not.toBe('arrowDown');
     expect(fractalMarkerStyle('L').shape).not.toBe('arrowUp');
+  });
+});
+
+describe('markerBarShiftSec — ลูกศร SETUP อยู่แท่งที่ประเมินจริง', () => {
+  it('SETUP M5 ย้อน 1 แท่ง (300 วิ), TF อื่นตาม TF ของสัญญาณ', () => {
+    expect(markerBarShiftSec({ type: 'SETUP', timeframe: 'M5' })).toBe(300);
+    expect(markerBarShiftSec({ type: 'SETUP', timeframe: 'M1' })).toBe(60);
+    expect(markerBarShiftSec({ type: 'SETUP', timeframe: 'H1' })).toBe(3600);
+    expect(markerBarShiftSec({ type: 'SETUP' })).toBe(300);
+  });
+  it('ML ไม่ย้อนแท่ง (ประเมินแท่งปัจจุบัน)', () => {
+    expect(markerBarShiftSec({ type: 'ML', timeframe: 'M5' })).toBe(0);
+    expect(markerBarShiftSec(null)).toBe(0);
   });
 });
 

@@ -45,6 +45,7 @@ def get_signal_markers(
 
     กรองตาม symbol ที่ขอ: SETUP มีคอลัมน์ symbol ในตาราง; ML เทรดเฉพาะ
     DERIV_SYMBOL (ตาราง ml_signals ไม่มีคอลัมน์ symbol) → คืน ML เฉพาะกราฟของ symbol นั้น
+    เพิ่ม field ต่อท้าย: symbol (ทุก marker) · timeframe/score/total (SETUP)
     """
     setup_rows = db.fetch_recent_setup_signals(limit=limit, symbol=symbol, exclude_tick=True)
     ml_symbol = _ml_signal_symbol()
@@ -87,6 +88,10 @@ def get_signal_markers(
                 "cfd_result": cfd.get("result"),
             }
         m["symbol"] = r.get("symbol") or symbol
+        # additive (ต่อท้าย): ใช้ให้กราฟวางลูกศรที่แท่งสัญญาณจริง + tooltip แสดงบริบท RB
+        m["timeframe"] = r.get("timeframe")
+        m["score"] = r.get("score")
+        m["total"] = r.get("total")
         markers.append(m)
     for r in ml_rows:
         m = {

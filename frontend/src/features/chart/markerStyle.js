@@ -34,6 +34,14 @@ function fractalMarkerStyle(kind) {
   };
 }
 
+// SETUP ถูกบันทึกหลังแท่งที่ประเมินปิดแล้ว (signal_time = เวลา poll) → ลูกศรต้องย้อนไปแท่งที่ประเมินจริง
+const SIGNAL_TF_SECONDS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400 };
+
+function markerBarShiftSec(m) {
+  if (!m || m.type !== 'SETUP') return 0;
+  return SIGNAL_TF_SECONDS[String(m.timeframe || 'M5').toUpperCase()] || 300;
+}
+
 // กัน marker ต่าง symbol หลุดเข้ามาในกราฟ (response เก่าที่ไม่มี symbol → คงไว้)
 function filterMarkersForSymbol(markers, symbol) {
   if (!Array.isArray(markers)) return [];
@@ -41,4 +49,11 @@ function filterMarkersForSymbol(markers, symbol) {
   return markers.filter((m) => !m || !m.symbol || m.symbol === symbol);
 }
 
-export { MARKER_COLORS, filterMarkersForSymbol, fractalMarkerStyle, signalMarkerStyle };
+export {
+  MARKER_COLORS,
+  SIGNAL_TF_SECONDS,
+  filterMarkersForSymbol,
+  fractalMarkerStyle,
+  markerBarShiftSec,
+  signalMarkerStyle,
+};

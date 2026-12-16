@@ -306,6 +306,13 @@ class SetupFeedEngine:
             self._last_processed_ts = last_ts
             self._check_setup_scorer(now)
             self._resolve_pending_signals(now)
+            # EMA200 Lab observer (read-only to trading logic; guarded + flag)
+            try:
+                from backend.ema200_lab.live import observe_engine
+
+                observe_engine(self)
+            except Exception as _e:
+                print(f"[SetupFeed:{self.symbol}] ema200_lab observer error: {_e}")
 
     def _check_tick_touch(self, now: pd.Timestamp):
         """Real-time: แท่งปัจจุบันแตะ EMA200 (low ≤ EMA200 ≤ high) → FIRE Importance 1

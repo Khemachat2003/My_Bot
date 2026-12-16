@@ -710,13 +710,22 @@ def logout():
 # ── routers ตามกลุ่ม endpoint (import "หลัง" require_auth — routes modules
 #    อ้าง require_auth ผ่าน `from backend.api import require_auth` ตอน import
 #    ซึ่งเกิดระหว่าง initialization ของ package นี้ จึงต้องอยู่ท้ายไฟล์)
-from backend.api.routes import cfd, journal, market, ml, signals_setup, web  # noqa: E402
+from backend.api.routes import (  # noqa: E402
+    cfd,
+    ema200_lab,
+    journal,
+    market,
+    ml,
+    signals_setup,
+    web,
+)
 
 app.include_router(market.router)
 app.include_router(signals_setup.router)
 app.include_router(ml.router)
 app.include_router(journal.router)
 app.include_router(cfd.router)
+app.include_router(ema200_lab.router)
 app.include_router(web.router)
 
 # ── serve ไฟล์ static ของ frontend (vendor + dist/assets) เหมือนเดิม ─────────

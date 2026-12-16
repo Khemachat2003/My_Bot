@@ -35,7 +35,7 @@
 | Method | Path | ข้อมูลเข้า | คืน |
 |---|---|---|---|
 | GET | `/api/signals` | `limit`(≤1000), `symbol?` | รายการสัญญาณ (ล่าสุดก่อน) — schema ตาม `db.fetch_recent_setup_signals` |
-| GET | `/api/signals/markers` | `symbol`, `limit`(≤200) | markers สำหรับกราฟ (entry/SL/TP/ผล) — กรองตาม `symbol` (SETUP ตามคอลัมน์ symbol · ML เฉพาะ `DERIV_SYMBOL`) + แนบ field `symbol` ของ marker |
+| GET | `/api/signals/markers` | `symbol`, `limit`(≤200) | markers สำหรับกราฟ (entry/SL/TP/ผล) — กรองตาม `symbol` (SETUP ตามคอลัมน์ symbol · ML เฉพาะ `DERIV_SYMBOL`) + field ต่อท้าย: `symbol` (ทุก marker) และ `timeframe`/`score`/`total` (SETUP) |
 | GET | `/api/ticktouch/stats` | - | สถิติ research แตะ EMA200 3 เคส + น้ำหนัก checklist |
 | GET | `/api/stats` | `payout`(0.82) | winrate รวม + Wilson CI + margin |
 | GET | `/api/stats/by_timeframe` | `payout` | `{M1: {...}, M5: {...}}` |
@@ -77,3 +77,15 @@
 
 - endpoint สั่งงานเทรด (kill switch, ปิดออเดอร์, แก้ SL/TP) — ปุ่มใน UI ต้องรอ backend ทำก่อน
 - สถานะการส่ง Telegram ต่อสัญญาณ (มีตาราง `telegram_log` แต่ยังไม่มี endpoint สรุปให้ UI)
+
+
+## EMA200 Lab ? Research Observer (Phase 2/3, ????????? ? ???????? endpoint ????)
+
+| Method | Path | ?????????? | ??? |
+|---|---|---|---|
+| GET | `/api/ema200-lab/status` | `symbol`(default frxXAUUSD), `tf`(M5) | ??????????/??? EMA200, distance ATR, pending events/remaining bars |
+| GET | `/api/ema200-lab/summary` | `tf`, `session`, `symbol`, `start`, `end`, `include_duplicates` | ??????? event_type?tf?session?period(all/train/test) + Wilson CI + baseline + little_data |
+| GET | `/api/ema200-lab/profiles` | `tf`, `event_type`, `session`, `symbol`, `start`, `end`, `period`, `include_duplicates` | ??????? min/p10/p25/median/mean/p75/p90/pass_rate ??? success vs non_success + deltas |
+| GET | `/api/ema200-lab/events` | `limit`(?200), `offset`, `tf`, `event_type`, `session`, `symbol`, `start`, `end`, `status`, `include_duplicates` | ????????????????????? + `profile_fit` (X/Y ???????????????????????????????????) |
+| GET | `/api/ema200-lab/events/{event_id}` | - | event + features (indicators/11-checklist) + outcomes + profile_fit |
+| GET | `/api/ema200-lab/export.csv` | filters ???????? events | ???? CSV (event fields + features + outcomes ??? horizon) |

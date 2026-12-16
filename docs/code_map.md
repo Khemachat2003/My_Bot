@@ -30,6 +30,7 @@
 | แท็บ Rule-Based | `features/setup-signals/refreshSetupTab.js` | `/api/stats`, `/api/signals` |
 | การ์ด 11-Checklist | `features/setup-signals/setupCards.js` | `/api/setup/latest-all` |
 | research แตะ EMA200 | `features/setup-signals/tickTouchResearch.js` | `/api/ticktouch/stats` |
+| EMA200 Lab (research observer UI) | `features/ema200-lab/{view.html,lab.css,render.js,refreshLab.js,index.js}` | `/api/ema200-lab/*` ? `docs/ema200_lab.md` |
 | Journal P&L | `features/journal/*` | `/api/journal/*`, `/api/models` |
 | CFD backtest/paper | `features/cfd/backtest.js`, `paperTrading.js` | `/api/cfd/*` |
 | แจ้งเตือนสัญญาณใหม่ | `features/notifications/newSignalAlert.js` | `/api/signals?limit=5` |
@@ -43,11 +44,12 @@
 
 | อยากแก้ | ไปที่ไฟล์ | เกี่ยวข้อง (เทสต์/ห้าม) |
 |---|---|---|
-| สูตร 11-Checklist / สัญญาณ | `setup_scorer.py`, `setup_feed.py` | **⛔ logic เทรด — ถามก่อน** · `tests/test_setup_scorer.py` |
+| สูตร 11-Checklist / สัญญาณ | `setup_scorer.py`, `setup_feed.py` | **⛔ logic เทรด — ถามก่อน** · `tests/test_setup_scorer.py` · ข้อต่าง EMA200/Importance-1 ที่พบ: `docs/audit_rulebase_vs_owner_setup_2026-12-16.md` |
 | การยิง/กรองสัญญาณ ML | `notifier.py`, `ml_forecaster/` | **⛔ logic เทรด — ถามก่อน** |
 | endpoint `/api/*` | `api.py` (Phase B จะแยกเป็น routes) | `docs/api_contract.md` · ห้ามเปลี่ยน response เดิม |
 | auth dashboard | `api.py` (require_auth/session) | **⛔ ห้ามแตะโดยไม่ถาม** · `tests/test_api_session.py` |
 | ตาราง/SQL | `db.py` (ตารางกลาง), `setup_db.py` (Setup) | `tests/test_db_*.py` |
+| EMA200 Lab research observer | `backend/ema200_lab/` (`detector.py`, `backfill.py`, `tracker.py`, `analytics.py`, `live.py`, `db.py`, `config.json`) | `docs/ema200_lab.md` ? `tests/test_ema200_lab*.py` (??????? logic ????) |
 | ราคา/Deriv WS | `data_feed/deriv_feed.py` | `tests/test_deriv_feed.py` |
 | เวลาตลาด/fallback symbol | `market_hours.py` | `tests/test_market_hours.py` |
 | Telegram | `telegram.py` | `tests/test_telegram.py` |

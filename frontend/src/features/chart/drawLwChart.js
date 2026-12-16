@@ -8,7 +8,7 @@ import { _bbArr, _emaArr, _normLW, _smaArr } from './seriesTransforms.js';
 import { adx, fractal, rsi } from '../../shared/lib/indicators.js';
 import { fetchJSON } from '../../shared/api/client.js';
 import { initChartTooltip } from './chartTooltip.js';
-import { fractalMarkerStyle, signalMarkerStyle } from './markerStyle.js';
+import { fractalMarkerStyle, markerBarShiftSec, signalMarkerStyle } from './markerStyle.js';
 
 let lastCandles=[];
 let chartInd={bb:true,ema:true,sma5:true,rsi:true,adx:true,fractal:true,vol:true,grip:false}; // C-9: vol overlay เปิด default
@@ -184,9 +184,9 @@ function drawLWChart(prices,markers,tf,opts){
   const intSec=_TF_SECONDS[String(activeTf)]||300;
   const tsSet=new Set(bars.map(b=>b.time));
   const barTimes=[...tsSet].sort((a,b)=>a-b);
-  const snapToBar=ts=>{
+  const snapToBar=(ts,shiftSec=0)=>{
     const t=_candleTime(ts); if(!t) return null;
-    const slot=Math.floor(t/intSec)*intSec;
+    const slot=Math.floor(t/intSec)*intSec-(shiftSec||0);
     let cand=tsSet.has(slot)?slot:null;
     // เผื่อ series เริ่มไม่ตรง 0 → หาแท่งที่เปิดในหน้าต่างเดียวกับสัญญาณ
     for(const bt of barTimes){
@@ -196,7 +196,8 @@ function drawLWChart(prices,markers,tf,opts){
   };
   const placedSignalMarkers=[];
   const sigMarkerList=(markers||[]).filter(m=>m&&m.ts&&m.price!=null&&m.direction).map(m=>{
-    const barTime=snapToBar({t:m.ts}); if(barTime==null) return null;
+    // SETUP marker วางบนแท่งที่ประเมินจริง (ย้อน timeframe ของสัญญาณ) — ML วางบนแท่งปัจจุบัน
+    const barTime=snapToBar({t:m.ts},markerBarShiftSec(m)); if(barTime==null) return null;
     // markerStyle: RB เขียว/แดง · ML ฟ้า/ม่วง — แยกจาก fractal (วงกลมทอง/เทา)
     // Redesign core: ไม่ใส่ข้อความบน canvas — รายละเอียดแสดงเมื่อแตะ marker/ใช้รายการสัญญาณแทน
     placedSignalMarkers.push({logical:barTimes.indexOf(barTime), time:barTime, raw:m});

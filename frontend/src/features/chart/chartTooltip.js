@@ -33,8 +33,11 @@ function _markerHtml(marker) {
   const dirCls = m.direction === 'CALL' ? 'var(--bull)' : 'var(--bear)';
   const source = m.type === 'ML' ? 'ML' : 'Rule-Based';
   const symbol = m.symbol ? ` · ${String(m.symbol).replace(/^frx/, '')}` : '';
+  const tf = m.timeframe ? ` · ${m.timeframe}` : '';
+  const touch = m.type !== 'ML' && m.touch_case ? ` · ${m.touch_case}` : '';
+  const score = m.type !== 'ML' && m.score != null ? ` · <b>${m.score}/${m.total ?? 11}</b>` : '';
   const extra = m.type === 'ML' && m.confidence != null ? ` · Conf <b>${(m.confidence * 100).toFixed(1)}%</b>` : '';
-  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source}${symbol} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · ${_fmtTime(marker.time)}${extra}`;
+  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source}${symbol}${tf}${touch}${score} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · แท่ง <b>${_fmtTime(marker.time)}</b>${extra}`;
 }
 
 function _showNearestMarker(param) {

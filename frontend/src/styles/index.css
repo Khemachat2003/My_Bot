@@ -19,6 +19,7 @@
 @import '../features/ml-signals/feed.css';
 @import '../features/notifications/history.css';
 @import '../features/setup-signals/mtf.css';
+@import '../features/ema200-lab/lab.css';
 @import '../features/cfd/open-trades.css';
 @import '../features/cfd/cfd.css';
 @import './responsive.css';

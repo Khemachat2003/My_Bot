@@ -10,6 +10,7 @@ import { ensureMarkers } from '../../shared/lib/markersCache.js';
 import { elText, renderStat } from '../../shared/ui/domText.js';
 import { cfdCells, dirBadge } from '../../shared/lib/signalRows.js';
 import { refreshTickTouchResearch } from './tickTouchResearch.js';
+import { refreshEma200Gauge } from '../ema200-lab/index.js';
 
 async function refreshSetupTab(){
   try{
@@ -83,6 +84,7 @@ async function refreshSetupTab(){
     </tr>`;}).join('');
   }catch(e){}
   await refreshTickTouchResearch();
+  await refreshEma200Gauge();
 }
 
 document.getElementById('setupSymFilter')?.addEventListener('change',()=>refreshSetupTab());

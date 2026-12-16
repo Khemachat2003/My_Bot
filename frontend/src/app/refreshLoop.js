@@ -11,6 +11,7 @@ import { refreshGauges } from '../features/gauges/index.js';
 import { refreshHero } from '../features/hero/index.js';
 import { refreshJournalMoney, refreshJournalTab } from '../features/journal/index.js';
 import { refreshMlRecentFeed, refreshMlTab } from '../features/ml-signals/index.js';
+import { refreshEma200Lab } from '../features/ema200-lab/index.js';
 import { checkNewSignals, refreshRecentSignalsLog } from '../features/notifications/index.js';
 import { refreshOverview } from '../features/overview/index.js';
 import { refreshMtfTab, refreshSetupAll, refreshSetupMini, refreshSetupTab } from '../features/setup-signals/index.js';
@@ -35,6 +36,8 @@ const SUBTAB_GROUPS = {
   signals: {
     ml: [refreshMlTab],
     setup: [refreshSetupTab, refreshSetupAll, refreshMtfTab],
+    mtf: [refreshMtfTab],
+    lab: [refreshEma200Lab],
   },
   performance: {
     journal: [refreshJournalTab, refreshJournalMoney],

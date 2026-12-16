@@ -34,6 +34,7 @@ import './features/setup-signals/refreshSetupTab.js';
 import './features/setup-signals/tickTouchResearch.js';
 import './features/setup-signals/setupCards.js';
 import './features/setup-signals/refreshSetupPanels.js';
+import './features/ema200-lab/index.js';
 import './features/journal/refreshJournalTab.js';
 import './features/journal/moneyReport.js';
 import './features/journal/drawEquityFull.js';

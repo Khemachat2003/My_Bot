@@ -1,0 +1,112 @@
+<!-- ─── EMA200 LAB (Phase 3) — research observer: retest-hold / break ─── -->
+<div class="subtab-pane lab-pane" id="pane-lab" data-pane="lab" style="display:none;">
+  <div class="lab-filters" id="labFilters">
+    <label>TF
+      <select id="labTf">
+        <option value="M5" selected>M5</option>
+        <option value="M1">M1</option>
+        <option value="all">ทั้งหมด</option>
+      </select>
+    </label>
+    <label>ชนิดเหตุการณ์
+      <select id="labType">
+        <option value="retest_hold_long" selected>Retest Hold Long (แตะแล้วปิดเหนือ)</option>
+        <option value="retest_hold_short">Retest Hold Short (แตะแล้วปิดใต้)</option>
+        <option value="break_down">Break Down (ทะลุลง)</option>
+        <option value="break_up">Break Up (ทะลุขึ้น)</option>
+      </select>
+    </label>
+    <label>Session
+      <select id="labSession">
+        <option value="all" selected>ทั้งหมด</option>
+        <option value="Asia">Asia</option>
+        <option value="London">London</option>
+        <option value="NY">NY</option>
+        <option value="Night">Night</option>
+      </select>
+    </label>
+    <label>คู่เงิน
+      <select id="labSymbol">
+        <option value="all" selected>ทั้งหมด</option>
+        <option value="frxXAUUSD">XAUUSD</option>
+        <option value="frxEURUSD">EURUSD</option>
+        <option value="frxGBPUSD">GBPUSD</option>
+        <option value="frxUSDJPY">USDJPY</option>
+        <option value="frxAUDUSD">AUDUSD</option>
+        <option value="frxUSDCAD">USDCAD</option>
+        <option value="frxUSDCHF">USDCHF</option>
+        <option value="frxNZDUSD">NZDUSD</option>
+      </select>
+    </label>
+    <label>ช่วงเวลา
+      <select id="labPeriod">
+        <option value="all" selected>ทั้งหมด</option>
+        <option value="train">Train 70%</option>
+        <option value="test">Test 30%</option>
+      </select>
+    </label>
+    <label>จาก
+      <input type="date" id="labStart" />
+    </label>
+    <label>ถึง
+      <input type="date" id="labEnd" />
+    </label>
+    <a class="fp-btn ghost lab-export" id="labExport" href="/api/ema200-lab/export.csv" download>
+      <i class="ti ti-download"></i> ส่งออก CSV
+    </a>
+  </div>
+
+  <!-- A) current status strip -->
+  <div class="lab-status" id="labStatus" aria-live="polite">
+    <div class="lab-stat-cell">
+      <div class="lab-stat-lbl">สถานะ EMA200</div>
+      <div class="lab-stat-val" id="labStatusDir">–</div>
+      <div class="lab-stat-sub" id="labStatusPrice">–</div>
+    </div>
+    <div class="lab-stat-cell">
+      <div class="lab-stat-lbl">ระยะห่างจาก EMA200</div>
+      <div class="lab-stat-val fp-num" id="labStatusDist">–</div>
+      <div class="lab-stat-sub">หน่วย ATR</div>
+    </div>
+    <div class="lab-stat-cell">
+      <div class="lab-stat-lbl">เหตุการณ์ที่กำลังติดตาม</div>
+      <div class="lab-stat-val fp-num" id="labStatusPending">–</div>
+      <div class="lab-stat-sub" id="labStatusPendingSub">–</div>
+    </div>
+  </div>
+
+  <!-- B) summary per event type -->
+  <section class="lab-section">
+    <div class="lab-section-head">
+      <h3><span class="ph"></span>สรุปต่อชนิดเหตุการณ์</h3>
+      <span class="lab-note" id="labSplitNote">–</span>
+    </div>
+    <div class="lab-summary" id="labSummary"></div>
+  </section>
+
+  <!-- C) indicator profiles -->
+  <section class="lab-section">
+    <div class="lab-section-head">
+      <h3><span class="ph"></span>โปรไฟล์ตัวชี้วัด <span class="lab-head-sub" id="labProfileGroup">–</span></h3>
+      <div class="lab-legend">
+        <span><i class="lab-dot bull"></i>สำเร็จ p10–p90</span>
+        <span><i class="lab-dot bear"></i>ไม่สำเร็จ p10–p90</span>
+      </div>
+    </div>
+    <div class="lab-profile-meta" id="labProfileMeta"></div>
+    <div class="lab-profiles" id="labProfiles"></div>
+  </section>
+
+  <!-- D) recent events list + detail -->
+  <section class="lab-section">
+    <div class="lab-section-head">
+      <h3><span class="ph"></span>เหตุการณ์ล่าสุด</h3>
+      <span class="lab-note" id="labEventsNote">–</span>
+    </div>
+    <div class="lab-events-head" aria-hidden="true">
+      <span>เวลา</span><span>TF</span><span>ชนิด</span><span>ราคา</span><span>ผล</span><span>ความเข้าโปรไฟล์</span>
+    </div>
+    <div class="lab-events" id="labEvents"></div>
+    <div class="lab-detail" id="labDetail" hidden></div>
+  </section>
+</div>

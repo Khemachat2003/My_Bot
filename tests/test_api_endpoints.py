@@ -117,6 +117,8 @@ def test_markers_shape_with_cfd(api_client):
         assert key in m
     assert m["type"] == "SETUP" and m["id"] == sid
     assert m["symbol"] == "frxXAUUSD"
+    assert m["timeframe"] == "M1"
+    assert "score" in m and "total" in m
     for key in ("effective_entry", "sl", "tp1", "tp2", "pnl", "cfd_result"):
         assert key in m["cfd"]
 

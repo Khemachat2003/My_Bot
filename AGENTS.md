@@ -53,6 +53,15 @@ git tag v1.0.x && git push origin v1.0.x    # DEPLOY ขึ้น VPS — ห้
    ต้องพิสูจน์จากของจริง: ดู log run (token อยู่ใน git credential — ใช้แบบไม่พิมพ์ค่า) หรือ curl `/api/health`
    + ไฟล์ asset ใหม่ `/static/dist/assets/index-*` บน VPS (IP + playbook เช็คอยู่ใน WORKLOG) ก่อนสรุปว่าพัง
 
+## ⚠️ ข้อต่างที่รู้อยู่ (ต้องรอเจ้าของอนุมัติก่อนแก้ logic เทรด)
+
+- **Rule-Based Importance-1 (EMA200 touch) vs Setup เจ้าของ** — ตรวจ 2026-12-16 พบว่า
+  engine คิด EMA200 จาก buffer สั้น (1000 M1 → ~200 M5 แท่ง) ทำให้ค่า EMA200 เบ้
+  → 61/131 ไม้ recent เป็น false touch; Importance-1 ยัง auto-FIRE โดยไม่ดูคะแนน/V2
+  (shadow) และทิศทางไม่ตรงฝั่งที่ปิดของแท่ง rejection · รายละเอียด+ตัวอย่าง+ข้อเสนอแก้:
+  `docs/audit_rulebase_vs_owner_setup_2026-12-16.md` — **ห้ามแก้ `setup_scorer.py`/
+  `setup_feed.py` เองก่อนได้รับอนุมัติ**
+
 ## อยากแก้อะไร → ไปที่ไหน
 
 ดูตารางเต็มใน `docs/code_map.md` — ตัวอย่าง:
