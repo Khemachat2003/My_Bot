@@ -7,6 +7,7 @@ setup_db.py — เก็บผล setup_scorer (checklist 1m/5m) ลง sqlite 
 ไฟล์นี้เปิด connection ของตัวเอง (WAL mode เหมือน db.py) เขียน/อ่านพร้อมกันได้
 ไม่ต้องแก้ db.py เดิม — ถ้าอยากรวมเข้า db.py ทีหลังก็ copy ฟังก์ชันไปวางได้เลย
 """
+
 from __future__ import annotations
 
 import json
@@ -77,16 +78,25 @@ def init_setup_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_setup_scores_tf_ts
         ON setup_scores (timeframe, id DESC)
     """)
+    # VPS 2026-12-16: /api/setup/latest-all ใช้ MAX(id) GROUP BY (symbol, timeframe)
+    # บน DB 334k แถวแบบไม่มี index นี้ = SCAN ทั้งตาราง + TEMP B-TREE (~78 วิ)
+    # → ชน timeout 15 วิของ fetchJSON ทำแผง "Setup — ทุกคู่เงิน" ว่างบน VPS
+    # (เครื่อง local DB เล็ก 47k แถว = 0.26 วิ เลยไม่เจอ) — ใส่ covering index ให้
+    # GROUP BY เป็น index-only scan (~ms)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_setup_scores_sym_tf_id
+        ON setup_scores (symbol, timeframe, id DESC)
+    """)
     conn.commit()
     conn.close()
 
 
-def insert_setup_score(ts: str, result: "SetupResult",
-                       symbol: str = "frxXAUUSD") -> int:
+def insert_setup_score(ts: str, result: SetupResult, symbol: str = "frxXAUUSD") -> int:
     """result: SetupResult ที่ได้จาก setup_scorer.score_setup(...)"""
     details_serializable = result.details
     conn = _connect()
-    cur = conn.execute("""
+    cur = conn.execute(
+        """
         INSERT INTO setup_scores
             (ts, timeframe, score, total, direction, bias,
              entry_trigger, entry_trigger_note, details_json, grip_json,
@@ -94,21 +104,31 @@ def insert_setup_score(ts: str, result: "SetupResult",
              ema200_price, dist200_pct, near_ema200, crossed_ema100,
              importance, conditions_passed, conditions_total, conditions_log_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        ts, result.timeframe, result.score, result.max_score,
-        result.direction, result.bias,
-        int(result.entry_trigger), result.entry_trigger_note,
-        json.dumps(to_json_safe(details_serializable), ensure_ascii=False),
-        json.dumps(to_json_safe(result.grip_hits), ensure_ascii=False),
-        result.tier, result.max_score,
-        symbol,
-        result.ema200_price, result.dist200_pct,
-        int(result.near_ema200), int(result.crossed_ema100),
-        result.importance,
-        result.conditions_passed,
-        result.conditions_total,
-        json.dumps(to_json_safe(result.conditions_log), ensure_ascii=False),
-    ))
+    """,
+        (
+            ts,
+            result.timeframe,
+            result.score,
+            result.max_score,
+            result.direction,
+            result.bias,
+            int(result.entry_trigger),
+            result.entry_trigger_note,
+            json.dumps(to_json_safe(details_serializable), ensure_ascii=False),
+            json.dumps(to_json_safe(result.grip_hits), ensure_ascii=False),
+            result.tier,
+            result.max_score,
+            symbol,
+            result.ema200_price,
+            result.dist200_pct,
+            int(result.near_ema200),
+            int(result.crossed_ema100),
+            result.importance,
+            result.conditions_passed,
+            result.conditions_total,
+            json.dumps(to_json_safe(result.conditions_log), ensure_ascii=False),
+        ),
+    )
     conn.commit()
     row_id = cur.lastrowid
     conn.close()
@@ -138,7 +158,9 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         "importance": r["importance"] if "importance" in keys else 0,
         "conditions_passed": r["conditions_passed"] if "conditions_passed" in keys else 0,
         "conditions_total": r["conditions_total"] if "conditions_total" in keys else 0,
-        "conditions_log": json.loads(r["conditions_log_json"]) if "conditions_log_json" in keys and r["conditions_log_json"] else {},
+        "conditions_log": json.loads(r["conditions_log_json"])
+        if "conditions_log_json" in keys and r["conditions_log_json"]
+        else {},
     }
 
 
@@ -147,12 +169,15 @@ def fetch_latest_setup_scores(symbol: str | None = None) -> dict:
     (ไม่ระบุ symbol = เอาล่าสุดข้ามทุกสัญลักษณ์)"""
     conn = _connect()
     if symbol:
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT * FROM setup_scores
             WHERE symbol = ?
               AND id IN (SELECT MAX(id) FROM setup_scores
                          WHERE symbol = ? GROUP BY timeframe)
-        """, (symbol, symbol)).fetchall()
+        """,
+            (symbol, symbol),
+        ).fetchall()
     else:
         rows = conn.execute("""
             SELECT * FROM setup_scores
@@ -185,28 +210,35 @@ def fetch_latest_setup_all_symbols() -> dict:
     return result
 
 
-def fetch_recent_setup_scores(timeframe: str, limit: int = 50,
-                              symbol: str | None = None) -> list[dict]:
+def fetch_recent_setup_scores(
+    timeframe: str, limit: int = 50, symbol: str | None = None
+) -> list[dict]:
     conn = _connect()
     if symbol:
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT * FROM setup_scores
             WHERE timeframe = ? AND symbol = ?
             ORDER BY id DESC LIMIT ?
-        """, (timeframe, symbol, limit)).fetchall()
+        """,
+            (timeframe, symbol, limit),
+        ).fetchall()
     else:
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT * FROM setup_scores
             WHERE timeframe = ?
             ORDER BY id DESC LIMIT ?
-        """, (timeframe, limit)).fetchall()
+        """,
+            (timeframe, limit),
+        ).fetchall()
     conn.close()
     return [_row_to_dict(r) for r in reversed(rows)]
 
 
-def fetch_setup_scores_range(timeframe: str, start: str | None = None,
-                             end: str | None = None,
-                             symbol: str | None = None) -> list[dict]:
+def fetch_setup_scores_range(
+    timeframe: str, start: str | None = None, end: str | None = None, symbol: str | None = None
+) -> list[dict]:
     """ดึง setup_scores ทั้งหมดของ timeframe ในช่วงเวลา (สำหรับ auto_retrain)
     — flatten details (10 checklist) ให้เป็นคอลัมน์ง่าย ๆ สำหรับ merge กับราคา
     default symbol=None = ทุกสัญลักษณ์ (แต่ auto_retrain ควรส่ง symbol=frxXAUUSD)"""
