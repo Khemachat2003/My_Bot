@@ -108,15 +108,15 @@ import"./accordion-lPIx2ay6.js";async function e(e,t=15e3){let n=new AbortContro
           <td class="mono dl-w">${n}</td>
           <td class="dl-wr"><b>${o}%</b></td>
           <td class="dl-pnl"><span class="dl-pnl-val" style="color:var(--${f})">${r(i,{fixed:!0,digits:2})}</span></td>
-        </tr>`}}catch{let e=document.querySelector(`#dailyTable tbody`);e&&!e.children.length&&(e.innerHTML=`<tr><td colspan="5" class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลด journal ไม่สำเร็จ</strong></td></tr>`)}try{let t=await e(`/api/models`);document.querySelector(`#modelTable tbody`).innerHTML=t.map(e=>{let t=e.auc_test==null?null:Number(e.auc_test),n=t==null?`muted`:t>=.6?`bull`:t>=.55?`warn`:`bear`,r=t==null?0:Math.min(t*100,100),i=String(e.note||``),a=/^ACCEPTED/i.test(i)?`ok`:/^REJECTED/i.test(i)?`rej`:/^ACTIVE/i.test(i)?`live`:``,o=a===`ok`?`ACCEPTED`:a===`rej`?`REJECTED`:a===`live`?`ACTIVE`:`—`,s=String(e.trained_at||``).slice(0,16).replace(`T`,` `);return`<tr>
+        </tr>`}}catch{let e=document.querySelector(`#dailyTable tbody`);e&&!e.children.length&&(e.innerHTML=`<tr><td colspan="5" class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลด journal ไม่สำเร็จ</strong></td></tr>`)}try{let t=await e(`/api/models`);document.querySelector(`#modelTable tbody`).innerHTML=t.map(e=>{let t=e.auc_test==null?null:Number(e.auc_test),n=t==null?`muted`:t>=.6?`bull`:t>=.55?`warn`:`bear`,r=t==null?0:Math.min(t*100,100),i=String(e.note||``),a=Number(e.is_active)===1,o=a?`live`:/^ACCEPTED/i.test(i)?`ok`:/^REJECTED/i.test(i)?`rej`:/^ACTIVE/i.test(i)?`live`:``,s=a?`ACTIVE`:o===`ok`?`ACCEPTED`:o===`rej`?`REJECTED`:o===`live`?`ACTIVE`:`—`,c=String(e.trained_at||``).slice(0,16).replace(`T`,` `);return`<tr>
         <td><span class="mdl-key">${e.model_key}</span></td>
-        <td><span class="mdl-ver">${e.version||`–`}</span>${s?`<div class="mdl-date">${s} UTC</div>`:``}</td>
+        <td><span class="mdl-ver">${e.version||`–`}</span>${c?`<div class="mdl-date">${c} UTC</div>`:``}</td>
         <td class="mono mdl-dim">${e.horizon==null?`–`:e.horizon+`m`}</td>
         <td class="mono mdl-dim">${e.n_rows?Number(e.n_rows).toLocaleString(`th-TH`):`–`}</td>
         <td><span class="mdl-meter"><span class="dl-track"><i style="width:${r}%;background:var(--${n})"></i></span><b style="color:var(--${n})">${t??`–`}</b></span></td>
         <td><span class="mdl-conf">${e.chosen_conf==null?`–`:e.chosen_conf}</span></td>
         <td><span class="mdl-feat">${e.feature_set||`–`}</span></td>
-        <td><span class="mdl-st ${a}">${o}</span></td>
+        <td><span class="mdl-st ${o}">${s}</span></td>
       </tr>`}).join(``)||`<tr><td colspan="8" class="empty">ยังไม่มีโมเดลที่ลงทะเบียน</td></tr>`}catch{let e=document.querySelector(`#modelTable tbody`);e&&!e.children.length&&(e.innerHTML=`<tr><td colspan="8" class="fp-state"><i class="ti ti-alert-triangle"></i><strong>โหลด model registry ไม่สำเร็จ</strong></td></tr>`)}}function An(e){let t=e.confidence!=null&&e.confidence>.7?` <span class="hi-badge">HIGH</span>`:``;return`<div class="feed-row">
     <span class="fdir ${e.direction||``}">${e.direction||`–`}</span>
     <span class="ftime">${n(e.signal_time)}</span>

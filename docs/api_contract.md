@@ -99,3 +99,9 @@
 | GET | `/api/ema200-lab/status` | เดิม | เพิ่ม `primary_horizon, primary_horizon_min` |
 | GET | `/api/ema200-lab/export.csv` | เดิม | ต่อคอลัมน์ต่อ horizon `h{h}_horizon_min, h{h}_close_price, h{h}_direction_win` |
 | GET | `/api/ticktouch/stats` | - | เพิ่ม `by_horizon`, `rescue`, `horizon_config`; `recent[]` เพิ่ม `tf, horizon_min` (field เดิมครบ) |
+
+
+## อัปเดต 2026-12-17 (ML model persistence/v2)
+| Method | Path | ข้อมูลเข้า | คืน (เพิ่มต่อท้าย) |
+|---|---|---|---|
+| GET | `/api/models` | - | registry rows เพิ่ม `is_active` (1 = production จริง), `model_hash` (sha256 ไฟล์), `artifact` (path persisted); field เดิมครบ |

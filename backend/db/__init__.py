@@ -62,6 +62,7 @@ from backend.db.prices import (  # noqa: F401
 )
 from backend.db.registry import (  # noqa: F401
     fetch_model_registry,
+    mark_model_active,
     register_model,
 )
 from backend.db.schema import (  # noqa: F401

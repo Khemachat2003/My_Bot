@@ -170,12 +170,11 @@ def _active_model_rows() -> list[dict]:
     เพราะ joblib.load โหลดทั้งโมเดล (หนัก) ไม่ควรทำทุก request /api/models"""
     import joblib
 
-    from backend.api import ROOT_DIR
+    from backend.ml_forecaster import model_store
 
     out: list[dict] = []
-    base = ROOT_DIR / "backend" / "ml_forecaster"
     for key, fname in (("M1", "model_m1.joblib"), ("M5", "model_m5.joblib")):
-        pth = base / fname
+        pth = model_store.resolve_path(fname)
         if not pth.exists():
             continue
         try:
@@ -196,6 +195,9 @@ def _active_model_rows() -> list[dict]:
                     "chosen_conf": bundle.get("chosen_conf"),
                     "feature_set": bundle.get("feature_set"),
                     "note": "ACTIVE — โมเดลที่กำลังใช้งาน (อ่านจากไฟล์)",
+                    "is_active": 1,
+                    "model_hash": model_store.sha256_file(pth),
+                    "artifact": str(pth),
                 }
                 _ACTIVE_MODEL_CACHE[str(pth)] = (mtime, meta)
             out.append(dict(meta))

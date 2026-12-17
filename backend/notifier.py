@@ -54,6 +54,7 @@ from backend.market_hours import (  # noqa: E402
     market_open_now,
     symbol_label,
 )
+from backend.ml_forecaster import model_store  # noqa: E402
 from backend.ml_forecaster.features_v2 import get_latest_features  # noqa: E402
 from backend.ml_forecaster.setup_features import flatten_setup_result  # noqa: E402
 from backend.telegram import send_telegram  # noqa: E402
@@ -92,13 +93,13 @@ ML_COOLDOWN_MIN = float(os.getenv("ML_COOLDOWN_MIN", "60"))  # 60 นาที/d
 
 
 def _load_model_bundle(cfg: dict) -> dict:
-    """โหลดโมเดลของ timeframe นี้ — ชอบไฟล์ per-timeframe ใหม่; ถ้าไม่มีค่อยใช้ model_v2.joblib เดิม"""
-    model_path = MODEL_DIR / cfg["model_file"]
+    """โหลดโมเดลของ timeframe นี้ — persisted volume ก่อน, แล้ว legacy, สุดท้าย model_v2.joblib"""
+    model_path = model_store.resolve_path(cfg["model_file"])
     if model_path.exists():
         bundle = joblib.load(model_path)
         print(
-            f"🚀 Loaded {cfg['model_file']} | horizon={bundle.get('horizon')} | "
-            f"conf={bundle.get('chosen_conf')}"
+            f"🚀 Loaded {cfg['model_file']} ({model_path}) | horizon={bundle.get('horizon')} | "
+            f"conf={bundle.get('chosen_conf')} | version={bundle.get('version')}"
         )
         return {
             "model": bundle["model"],
@@ -236,7 +237,7 @@ class MLFeedEngine:
     def _model_mtime(model_file: str | None) -> float:
         if not model_file:
             return 0.0
-        p = MODEL_DIR / model_file
+        p = model_store.resolve_path(model_file)
         try:
             return p.stat().st_mtime if p.exists() else 0.0
         except OSError:

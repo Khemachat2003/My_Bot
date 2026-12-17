@@ -77,8 +77,9 @@ async function refreshJournalTab(){
       const aucCol=auc==null?'muted':(auc>=0.60?'bull':(auc>=0.55?'warn':'bear'));
       const aucPct=auc!=null?Math.min(auc*100,100):0;
       const note=String(m.note||'');
-      const st=/^ACCEPTED/i.test(note)?'ok':(/^REJECTED/i.test(note)?'rej':(/^ACTIVE/i.test(note)?'live':''));
-      const stTxt=st==='ok'?'ACCEPTED':(st==='rej'?'REJECTED':(st==='live'?'ACTIVE':'—'));
+      const activeNow=Number(m.is_active)===1;
+      const st=activeNow?'live':(/^ACCEPTED/i.test(note)?'ok':(/^REJECTED/i.test(note)?'rej':(/^ACTIVE/i.test(note)?'live':'')));
+      const stTxt=activeNow?'ACTIVE':(st==='ok'?'ACCEPTED':(st==='rej'?'REJECTED':(st==='live'?'ACTIVE':'—')));
       const dt=String(m.trained_at||'').slice(0,16).replace('T',' ');
       return `<tr>
         <td><span class="mdl-key">${m.model_key}</span></td>

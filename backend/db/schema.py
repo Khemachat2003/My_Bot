@@ -234,6 +234,17 @@ def init_db() -> None:
         conn.execute("ALTER TABLE tick_touch_log ADD COLUMN tf TEXT NOT NULL DEFAULT 'M1'")
     if "params_version" not in ttl_cols:
         conn.execute("ALTER TABLE tick_touch_log ADD COLUMN params_version TEXT")
+
+    # Migration: model registry — active model tracking (persisted artifacts fix)
+    mreg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(model_registry)").fetchall()}
+    if mreg_cols:
+        for _c, _t in (
+            ("is_active", "INTEGER NOT NULL DEFAULT 0"),
+            ("model_hash", "TEXT"),
+            ("artifact", "TEXT"),
+        ):
+            if _c not in mreg_cols:
+                conn.execute(f"ALTER TABLE model_registry ADD COLUMN {_c} {_t}")
     conn.commit()
     if "score" not in cols:
         conn.execute("ALTER TABLE setup_signals ADD COLUMN score INTEGER")

@@ -50,6 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend import db, setup_db  # noqa: E402
+from backend.ml_forecaster import model_store  # noqa: E402
 from backend.ml_forecaster.features_v2 import FEATURE_COLUMNS_V2  # noqa: E402
 from backend.ml_forecaster.setup_features import (  # noqa: E402
     SETUP_FEATURE_COLUMNS,
@@ -70,6 +71,30 @@ MIN_REAL_SIGNALS = 10  # สัญญาณจริงขั้นต่ำก�
 MIN_TRAIN = 400
 MIN_SIGNALS_PER_CONF = 5
 CONF_GRID = [0.52, 0.55, 0.58, 0.60, 0.62, 0.65]
+
+# ── Validation/rollback guardrails (Phase 3) ───────────────────────────────
+HOLDOUT_FRAC = float(os.getenv("ML_HOLDOUT_FRAC", "0.2"))
+HOLDOUT_MIN_N = int(os.getenv("ML_HOLDOUT_MIN_N", "100"))
+HOLDOUT_MIN_WINRATE = float(os.getenv("ML_HOLDOUT_MIN_WINRATE", "57.0"))
+HOLDOUT_MIN_AUC = float(os.getenv("ML_HOLDOUT_MIN_AUC", "0.55"))
+ROLLBACK_MIN_TRADES = int(os.getenv("ML_ROLLBACK_MIN_TRADES", "100"))
+ROLLBACK_WINRATE_PCT = float(os.getenv("ML_ROLLBACK_WINRATE_PCT", "50.0"))
+ACTIVE_FILENAME_M5 = "model_m5.joblib"
+
+
+def _fixed_threshold() -> float | None:
+    """Threshold แบบ fixed จาก env (นโยบาย A): ใช้ค่าเดียวกันทั้ง retrain และ live"""
+    raw = os.getenv("ML_CONF_THRESHOLD")
+    if raw and raw.strip():
+        try:
+            v = float(raw.strip())
+            if 0.0 < v < 1.0:
+                return v
+        except ValueError:
+            pass
+    return None
+
+
 STATE_FILE = ROOT / "data" / "auto_retrain_state.json"
 CHECK_INTERVAL_SEC = int(os.getenv("AUTO_RETRAIN_INTERVAL_SECONDS", str(6 * 3600)))
 DEFAULT_INTERVAL_HOURS = os.getenv("AUTO_RETRAIN_INTERVAL_HOURS")
@@ -330,18 +355,111 @@ def _trade_outcome(row_ts, direction, df_tf, hold_bars):
     return {"entry": entry, "exit": exit_px, "result": "WIN" if win else "LOSE"}
 
 
+def _evaluate_proba_trades(
+    feat: pd.DataFrame,
+    idx: pd.Index,
+    proba_up: np.ndarray,
+    threshold: float,
+    horizon: int,
+) -> dict:
+    """จำลองเทรดจาก probability บน index ที่กำหนด → n/wins/net/winrate"""
+    n = 0
+    wins = 0
+    if len(idx) < 2:
+        return {"n": 0, "wins": 0, "winrate_pct": 0.0, "net_units": 0.0}
+    bar_sec = (feat.index[1] - feat.index[0]).total_seconds()
+    last_trade_ts = None
+    for j, ts in enumerate(idx):
+        prob_up = float(proba_up[j])
+        prob_down = 1.0 - prob_up
+        best = max(prob_up, prob_down)
+        if best < threshold:
+            continue
+        if last_trade_ts is not None and bar_sec > 0:
+            bars_since = (ts - last_trade_ts).total_seconds() / bar_sec
+            if bars_since < horizon:
+                continue
+        direction = "CALL" if prob_up >= prob_down else "PUT"
+        out = _trade_outcome(ts, direction, feat, horizon)
+        last_trade_ts = ts
+        if out is not None:
+            n += 1
+            wins += 1 if out["result"] == "WIN" else 0
+    wr = wins / n * 100 if n else 0.0
+    net = wins * 0.82 - (n - wins) * 1.0 if n else 0.0
+    return {
+        "n": n,
+        "wins": wins,
+        "winrate_pct": round(wr, 2),
+        "net_units": round(net, 2),
+    }
+
+
+def _evaluate_holdout(
+    feat_df: pd.DataFrame,
+    X_full: pd.DataFrame,
+    y_full: pd.Series,
+    threshold: float,
+    horizon: int,
+) -> dict | None:
+    """ประเมินผู้สมัครบนช่วงท้าย (holdout) ที่ไม่ถูกใช้เลือก threshold"""
+    n = len(X_full)
+    cut = int(n * (1.0 - HOLDOUT_FRAC))
+    if cut < MIN_TRAIN or n - cut < 20:
+        return None
+    X_tr, y_tr = X_full.iloc[:cut], y_full.iloc[:cut]
+    X_te, y_te = X_full.iloc[cut:], y_full.iloc[cut:]
+    val_cut = int(len(X_tr) * 0.9)
+    X_fit, y_fit = X_tr.iloc[:val_cut], y_tr.iloc[:val_cut]
+    X_val, y_val = X_tr.iloc[val_cut:], y_tr.iloc[val_cut:]
+    model = _make_model()
+    if HAS_LGB and len(X_val) >= 10 and y_val.nunique() >= 2:
+        model.fit(
+            X_fit,
+            y_fit,
+            eval_set=[(X_val, y_val)],
+            callbacks=[lgb.early_stopping(30, verbose=False)],
+        )
+    else:
+        model.fit(X_tr, y_tr)
+    proba = model.predict_proba(X_te)[:, 1]
+    metrics = _evaluate_proba_trades(feat_df, X_te.index, proba, threshold, horizon)
+    auc_test = None
+    try:
+        if y_te.nunique() >= 2:
+            auc_test = round(float(roc_auc_score(y_te, proba)), 4)
+    except Exception:
+        auc_test = None
+    metrics.update(
+        {
+            "auc_test": auc_test,
+            "n_train": int(len(X_tr)),
+            "n_test_rows": int(len(X_te)),
+            "holdout_start": str(X_te.index[0]) if len(X_te) else None,
+            "holdout_end": str(X_te.index[-1]) if len(X_te) else None,
+        }
+    )
+    return metrics
+
+
 def _walkforward_with_real(
-    feat: pd.DataFrame, X_full, y_full, horizon: int, real_signals: list[dict]
+    feat: pd.DataFrame,
+    X_full,
+    y_full,
+    horizon: int,
+    real_signals: list[dict],
+    conf_grid: list[float] | None = None,
 ) -> dict:
     """Walk-forward + ผสานสัญญาณจริงเป็น feedback weight
     คืน dict {threshold: {n, wins, net_units, winrate_pct}, _auc_avg}"""
+    grid = sorted({round(float(c), 6) for c in (conf_grid or CONF_GRID)})
     n = len(feat)
     kfold = 6
     fold_edges = np.linspace(0, n, kfold + 1, dtype=int)
     if fold_edges[1] < MIN_TRAIN:
         fold_edges[1] = MIN_TRAIN
 
-    results: dict = {c: {"n": 0, "wins": 0} for c in CONF_GRID}
+    results: dict = {c: {"n": 0, "wins": 0} for c in grid}
     aucs = []
 
     for k in range(1, kfold):
@@ -406,14 +524,14 @@ def _walkforward_with_real(
             prob_up = float(proba[j])
             prob_down = 1.0 - prob_up
             best = max(prob_up, prob_down)
-            if best < min(CONF_GRID):
+            if best < min(grid):
                 continue
             if last_trade_ts is not None:
                 bars_since = (ts - last_trade_ts).total_seconds() / bar_sec
                 if bars_since < horizon:
                     continue
             direction = "CALL" if prob_up >= prob_down else "PUT"
-            for c in CONF_GRID:
+            for c in grid:
                 if best >= c:
                     out = _trade_outcome(ts, direction, feat, horizon)
                     if out is not None:
@@ -552,19 +670,27 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
         f"  Dataset M5: {len(X_full)} แถว | {df_tf.index[0]} → {df_tf.index[-1]} "
         f"| features: {len(MODEL_FEATURES)} (price+setup)"
     )
-    res = _walkforward_with_real(feat_df, X_full, y_full, HORIZON_M5, real_m5)
+    fixed_conf = _fixed_threshold()
+    eval_grid = [fixed_conf] if fixed_conf is not None else list(CONF_GRID)
+    policy_txt = (
+        f"fixed env ML_CONF_THRESHOLD={fixed_conf}"
+        if fixed_conf is not None
+        else "เลือกจาก CONF_GRID ตาม chosen_conf ของโมเดล"
+    )
+    print(f"  นโยบาย threshold: {policy_txt}")
+    res = _walkforward_with_real(feat_df, X_full, y_full, HORIZON_M5, real_m5, conf_grid=eval_grid)
 
     print("\n" + "=" * 70)
     print(f"  Walk-Forward AUC_avg = {res['summary']['_auc_avg']}")
     print(f"  {'Conf':>6} | {'n':>4} | {'Winrate':>8} | {'Net(0.82)':>10}")
     print("  " + "-" * 45)
-    for c in CONF_GRID:
+    for c in eval_grid:
         s = res["summary"][c]
         print(f"  {c:>6.2f} | {s['n']:>4} | {s['winrate_pct']:>7.2f}% | {s['net_units']:>+10.2f}")
 
     # ── เทียบกับโมเดลปัจจุบัน ──
     best_c, best_s = None, None
-    for c in CONF_GRID:
+    for c in eval_grid:
         s = res["summary"][c]
         if s["n"] < MIN_SIGNALS_PER_CONF:
             continue
@@ -573,9 +699,8 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
                 best_c, best_s = c, s
 
     if best_c is None:
-        msg = "  ⏸️ ไม่พบ threshold ที่ทำกำไรบน walk-forward — ไม่แตะโมเดล production"
+        msg = f"  ⏸️ ไม่พบ threshold ที่ทำกำไรบน walk-forward ({policy_txt}) — ไม่แตะ production"
         print(msg)
-        # C-9: บันทึกประวัติการเทรนรอบนี้ลง model_registry (เดิมไม่มีการบันทึก → หน้าเว็บว่าง)
         try:
             _now = pd.Timestamp.now(tz="UTC")
             db.register_model(
@@ -588,9 +713,12 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
                 auc_test=None,
                 chosen_conf=None,
                 feature_set="v2_meanrev+setup_context",
-                note="REJECTED — ไม่มี threshold ทำกำไรบน walk-forward (ไม่แตะ production)",
+                note=(
+                    "REJECTED — ไม่มี threshold ทำกำไรบน walk-forward "
+                    f"({policy_txt}; ไม่แตะ production)"
+                ),
             )
-        except Exception as _e:  # registry ล้มต้องไม่ทำให้ retrain ล้ม
+        except Exception as _e:
             print(f"  registry error: {_e}")
         return {
             "trained": False,
@@ -603,6 +731,55 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
         f"\n  ✅ เลือก conf={best_c} winrate={best_s['winrate_pct']}% "
         f"net={best_s['net_units']} (n={best_s['n']})"
     )
+
+    # ── Holdout gate (ท่อนท้ายไม่ถูกใช้เลือก threshold) ──
+    holdout = _evaluate_holdout(feat_df, X_full, y_full, float(best_c), HORIZON_M5)
+    holdout_reasons: list[str] = []
+    if holdout is None:
+        holdout_reasons.append("ข้อมูล holdout ไม่พอ")
+    else:
+        print(
+            f"  Holdout: n={holdout['n']} winrate={holdout['winrate_pct']}% "
+            f"net={holdout['net_units']:+.2f} auc_test={holdout.get('auc_test')} "
+            f"(rows={holdout['n_train']}/{holdout['n_test_rows']})"
+        )
+        if holdout["n"] < HOLDOUT_MIN_N:
+            holdout_reasons.append(f"n={holdout['n']} < {HOLDOUT_MIN_N}")
+        if holdout["winrate_pct"] < HOLDOUT_MIN_WINRATE:
+            holdout_reasons.append(f"winrate={holdout['winrate_pct']}% < {HOLDOUT_MIN_WINRATE}%")
+        if holdout["net_units"] <= 0:
+            holdout_reasons.append(f"net={holdout['net_units']:+.2f} <= 0")
+        auc_t = holdout.get("auc_test")
+        if auc_t is None or auc_t < HOLDOUT_MIN_AUC:
+            holdout_reasons.append(f"auc_test={auc_t} < {HOLDOUT_MIN_AUC}")
+    if holdout_reasons:
+        reason_txt = "; ".join(holdout_reasons)
+        msg = f"  ⏸️ holdout ไม่ผ่าน ({reason_txt}) — ไม่แตะ production"
+        print(msg)
+        try:
+            _now = pd.Timestamp.now(tz="UTC")
+            db.register_model(
+                model_key="M5",
+                version="wf_" + _now.strftime("%Y%m%d_%H%M%S"),
+                trained_at=_now.isoformat(),
+                horizon=HORIZON_M5,
+                n_rows=len(X_full),
+                auc_val=res["summary"]["_auc_avg"],
+                auc_test=(holdout or {}).get("auc_test"),
+                chosen_conf=None,
+                feature_set="v2_meanrev+setup_context",
+                note=(f"REJECTED — holdout ไม่ผ่าน ({reason_txt}; {policy_txt}; ไม่แตะ production)"),
+            )
+        except Exception as _e:
+            print(f"  registry error: {_e}")
+        return {
+            "trained": False,
+            "reason": "holdout_failed",
+            "reasons": holdout_reasons,
+            "holdout": holdout,
+            "summary": res["summary"],
+            "msg": msg,
+        }
 
     # ── เทรนโมเดล production ใหม่ด้วยชุดข้อมูลทั้งหมด ──
     final_model = _make_model()
@@ -621,59 +798,66 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
     import joblib
 
     old = None
-    if MODEL_FILE_M5.exists():
+    old_path = model_store.resolve_path(ACTIVE_FILENAME_M5)
+    if old_path.exists():
         try:
-            old = joblib.load(MODEL_FILE_M5)
+            old = joblib.load(old_path)
             print(
                 f"  โมเดลเดิม: version={old.get('version')} conf={old.get('chosen_conf')} "
-                f"auc_test={old.get('auc_test')}"
+                f"auc_test={old.get('auc_test')} path={old_path}"
             )
         except Exception:
             old = None
 
-    # เขียนลงไฟล์ชั่วคราวแล้ว rename ทับ — atomic บนไฟล์ระบบเดียวกัน
-    # กัน notifier โหลดไฟล์ครึ่งเดียวถ้า retrain ตาย/ถูก kill กลาง dump
-    tmp_path = MODEL_FILE_M5.with_suffix(".joblib.tmp")
-    joblib.dump(
-        {
-            "model": final_model,
-            "features": MODEL_FEATURES,
-            "horizon": HORIZON_M5,
-            "deadzone_atr_mult": DEADZONE,
-            "chosen_conf": float(best_c),
-            "auc_val": res["summary"]["_auc_avg"],
-            "auc_test": None,
-            "n_rows": len(X_full),
-            "n_real_signals": len(real_m5),
-            "n_setup_features": len(SETUP_FEATURE_COLUMNS) if "setup_feats" in dir() else 0,
-            "version": "auto_retrain_hybrid",
-            "feature_set": "v2_meanrev+setup_context",
-            "conf_grid": CONF_GRID,
-            "retrained_at": pd.Timestamp.now(tz="UTC").isoformat(),
-            "note": "auto_retrain — เรียนรู้จากสัญญาณจริง + setup context (Hybrid)",
-        },
-        tmp_path,
-    )
-    os.replace(tmp_path, MODEL_FILE_M5)
-    print(f"  💾 บันทึก {MODEL_FILE_M5.name} เรียบร้อย (conf={best_c})")
+    now_ts = pd.Timestamp.now(tz="UTC")
+    ver = "auto_" + now_ts.strftime("%Y%m%d_%H%M%S")
+    bundle = {
+        "model": final_model,
+        "features": MODEL_FEATURES,
+        "horizon": HORIZON_M5,
+        "deadzone_atr_mult": DEADZONE,
+        "chosen_conf": float(best_c),
+        "auc_val": res["summary"]["_auc_avg"],
+        "auc_test": holdout.get("auc_test"),
+        "holdout_n": holdout["n"],
+        "holdout_winrate_pct": holdout["winrate_pct"],
+        "holdout_net_units": holdout["net_units"],
+        "holdout_start": holdout.get("holdout_start"),
+        "holdout_end": holdout.get("holdout_end"),
+        "n_rows": len(X_full),
+        "n_real_signals": len(real_m5),
+        "n_setup_features": len(SETUP_FEATURE_COLUMNS) if "setup_feats" in dir() else 0,
+        "version": ver,
+        "feature_set": "v2_meanrev+setup_context",
+        "conf_grid": eval_grid,
+        "threshold_policy": policy_txt,
+        "retrained_at": now_ts.isoformat(),
+        "note": "auto_retrain — เรียนรู้จากสัญญาณจริง + setup context (Hybrid)",
+    }
+    saved_path = model_store.save_model_bundle(ACTIVE_FILENAME_M5, bundle)
+    model_hash = model_store.sha256_file(saved_path)
+    print(f"  💾 บันทึก {ACTIVE_FILENAME_M5} → {saved_path} (conf={best_c})")
 
-    # C-9: บันทึกประวัติ ACCEPTED ลง model_registry (version ไม่ซ้ำต่อรอบ → เก็บย้อนหลังได้)
     try:
-        _now = pd.Timestamp.now(tz="UTC")
         db.register_model(
             model_key="M5",
-            version="auto_" + _now.strftime("%Y%m%d_%H%M%S"),
-            trained_at=_now.isoformat(),
+            version=ver,
+            trained_at=now_ts.isoformat(),
             horizon=HORIZON_M5,
             n_rows=len(X_full),
             auc_val=res["summary"]["_auc_avg"],
-            auc_test=None,
+            auc_test=holdout.get("auc_test"),
             chosen_conf=float(best_c),
             feature_set="v2_meanrev+setup_context",
             note=(
-                f"ACCEPTED → production (conf {best_c} · winrate "
-                f"{best_s['winrate_pct']}% · net {best_s['net_units']:.2f} · n={best_s['n']})"
+                f"ACCEPTED → production (conf {best_c} · WF winrate "
+                f"{best_s['winrate_pct']}% net {best_s['net_units']:.2f} n={best_s['n']} · "
+                f"holdout n={holdout['n']} WR {holdout['winrate_pct']}% net "
+                f"{holdout['net_units']:+.2f} AUC {holdout.get('auc_test')} · {policy_txt})"
             ),
+            is_active=1,
+            model_hash=model_hash,
+            artifact=str(saved_path),
         )
     except Exception as _e:
         print(f"  registry error: {_e}")
@@ -684,7 +868,10 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
         f"• Walk-forward AUC: {res['summary']['_auc_avg']}\n"
         f"• เลือก conf {best_c} → winrate {best_s['winrate_pct']}% "
         f"net {best_s['net_units']:.2f} (n={best_s['n']})\n"
-        f"• model เดิม: {old.get('version') if old else 'N/A'}"
+        f"• Holdout: n={holdout['n']} WR {holdout['winrate_pct']}% "
+        f"net {holdout['net_units']:+.2f} AUC {holdout.get('auc_test')}\n"
+        f"• นโยบาย: {policy_txt}\n"
+        f"• model เดิม: {old.get('version') if old else 'N/A'} | ไฟล์: {saved_path.name}"
     )
     try:
         ok = send_telegram(msg)
@@ -700,8 +887,11 @@ def run_auto_retrain(min_new_signals: int = 5) -> dict:
         "net_units": best_s["net_units"],
         "n_signals": best_s["n"],
         "auc": res["summary"]["_auc_avg"],
+        "holdout": holdout,
         "n_real": len(real_m5),
         "summary": res["summary"],
+        "model_path": str(saved_path),
+        "model_hash": model_hash,
         "msg": msg,
     }
 
@@ -764,6 +954,98 @@ def _save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
+def _sync_active_registry() -> list[dict]:
+    """ประสาน registry กับไฟล์โมเดล production จริง (persisted volume → legacy)"""
+    import joblib
+
+    out: list[dict] = []
+    for key, fname in (("M1", "model_m1.joblib"), ("M5", ACTIVE_FILENAME_M5)):
+        path = model_store.resolve_path(fname)
+        if not path.exists():
+            continue
+        try:
+            bundle = joblib.load(path)
+        except Exception:
+            continue
+        if not isinstance(bundle, dict):
+            continue
+        version = str(bundle.get("version") or fname)
+        mtime_iso = pd.Timestamp(path.stat().st_mtime, unit="s", tz="UTC").isoformat()
+        meta = {
+            "trained_at": bundle.get("retrained_at") or mtime_iso,
+            "horizon": bundle.get("horizon"),
+            "n_rows": bundle.get("n_rows"),
+            "auc_val": bundle.get("auc_val"),
+            "auc_test": bundle.get("auc_test"),
+            "chosen_conf": bundle.get("chosen_conf"),
+            "feature_set": bundle.get("feature_set"),
+            "note": f"ACTIVE — โมเดลที่กำลังใช้งาน ({fname})",
+        }
+        mhash = model_store.sha256_file(path)
+        try:
+            db.mark_model_active(
+                key,
+                version,
+                model_hash=mhash,
+                artifact=str(path),
+                meta=meta,
+            )
+        except Exception as _e:
+            print(f"[auto_retrain] sync active registry error ({key}): {_e}")
+        out.append(
+            {
+                "model_key": key,
+                "version": version,
+                "path": str(path),
+                "model_hash": mhash,
+                "chosen_conf": meta["chosen_conf"],
+            }
+        )
+    return out
+
+
+def _maybe_rollback() -> dict | None:
+    """Rollback อัตโนมัติ: 100 ไม้ M5 ล่าสุด WR < 50% หรือ net ติดลบ → คืนไฟล์ .prev"""
+    if not model_store.prev_path(ACTIVE_FILENAME_M5).exists():
+        return None
+    try:
+        rows = db.fetch_recent_ml_signals(limit=max(ROLLBACK_MIN_TRADES * 3, 100))
+    except Exception:
+        return None
+    resolved = [
+        r
+        for r in rows
+        if str(r.get("timeframe") or "M5") == "M5" and r.get("result") in ("WIN", "LOSE")
+    ][:ROLLBACK_MIN_TRADES]
+    n = len(resolved)
+    if n < ROLLBACK_MIN_TRADES:
+        return None
+    wins = sum(1 for r in resolved if r.get("result") == "WIN")
+    losses = n - wins
+    wr = wins / n * 100
+    net = wins * 0.82 - losses
+    if not (wr < ROLLBACK_WINRATE_PCT or net < 0):
+        return None
+    if not model_store.restore_prev_model(ACTIVE_FILENAME_M5):
+        return None
+    info = {"rolled_back": True, "n": n, "winrate_pct": round(wr, 2), "net_units": round(net, 2)}
+    print(f"[auto_retrain] ⏪ ROLLBACK model_m5 → .prev (n={n} WR={wr:.2f}% net={net:+.2f})")
+    try:
+        sent_ok = send_telegram(
+            "⏪ [AUTO-ROLLBACK] ML model_m5 ถูกย้อนกลับเป็นเวอร์ชันก่อนหน้า\n"
+            f"• ผล 100 ไม้ล่าสุด: WR {wr:.2f}% · net {net:+.2f} (n={n})\n"
+            "• เงื่อนไข: WR < 50% หรือ net ติดลบ"
+        )
+        print(f"  Telegram: {'ส่งสำเร็จ' if sent_ok else 'ส่งไม่สำเร็จ'}")
+    except Exception as e:
+        print(f"  Telegram error: {e}")
+    try:
+        _sync_active_registry()
+    except Exception:
+        pass
+    return info
+
+
 def run_loop(
     min_new_signals: int = MIN_NEW_SIGNALS, check_interval_sec: int = CHECK_INTERVAL_SEC
 ) -> None:
@@ -778,6 +1060,9 @@ def run_loop(
     )
     while True:
         try:
+            rb = _maybe_rollback()
+            if rb:
+                print(f"[auto_retrain] rollback result: {rb}")
             state = _load_state()
             total, m5 = _count_resolved_since(state.get("last_id", 0))
             age_days = _state_age_days(state.get("last_run"))
@@ -800,16 +1085,16 @@ def run_loop(
                             "last_run": pd.Timestamp.now(tz="UTC").isoformat(),
                         }
                     )
-                elif why == "age" and res.get("reason") == "no_profitable_conf":
-                    # เทรนครบแต่ walk-forward ไม่มี conf กำไร (โค้ดเดิมไม่แตะ production) —
-                    # ประทับเวลาไว้กันลอยเทรนซ้ำทุก 6 ชม. (รอบเวลาถัดไป ~3 วันจะลองใหม่เอง)
+                elif res.get("reason") in ("no_profitable_conf", "holdout_failed"):
+                    # เทรนครบแต่ไม่ผ่าน validation — ไม่แตะ production
+                    # ประทับเวลา/last_id กันลอยเทรนซ้ำทุก 6 ชม. (ทั้ง age และ new_signals)
                     _save_state(
                         {
                             "last_id": state.get("last_id", 0) + total,
                             "last_run": pd.Timestamp.now(tz="UTC").isoformat(),
                         }
                     )
-                    print("[auto_retrain] ไม่มี conf กำไร — เก็บโมเดล production เดิม รอรอบเวลาถัดไป")
+                    print(f"[auto_retrain] {res.get('reason')} — เก็บโมเดล production เดิม รอรอบถัดไป")
         except Exception:
             import traceback
 
@@ -840,6 +1125,23 @@ def main():
         import backend.ml_forecaster.auto_retrain as m
 
         m.MIN_REAL_SIGNALS = 0
+
+    # persistence + active registry (ทำก่อนเริ่มตรวจ/เทรน)
+    try:
+        db.init_db()
+    except Exception as e:
+        print(f"[auto_retrain] db.init_db error: {e}")
+    try:
+        migrated = model_store.migrate_all()
+        print(f"[auto_retrain] persisted models: {migrated}")
+    except Exception as e:
+        print(f"[auto_retrain] migrate models error: {e}")
+    if not args.once:
+        try:
+            active = _sync_active_registry()
+            print(f"[auto_retrain] active registry synced: {active}")
+        except Exception as e:
+            print(f"[auto_retrain] sync active registry error: {e}")
 
     if args.once:
         res = run_auto_retrain(min_new_signals=0)

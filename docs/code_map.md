@@ -56,6 +56,7 @@
 | Telegram | `telegram.py` | `tests/test_telegram.py` |
 | อินดิเคเตอร์ (สูตรเทรด) | `indicators.py` | **⛔ logic เทรด — ถามก่อน** · `tests/test_indicators.py` |
 | backup / macro | `backup.py`, `macro_feed.py` | - |
+| ML model store / threshold / holdout-rollback | `backend/ml_forecaster/model_store.py`, `backend/ml_forecaster/auto_retrain.py`, `backend/notifier.py`, `backend/db/registry.py` | `docs/ml_model_persistence.md` · `tests/test_model_persistence.py` |
 
 ## อื่นๆ
 
