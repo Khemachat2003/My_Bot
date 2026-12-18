@@ -51,6 +51,7 @@
 | ตาราง/SQL | `db.py` (ตารางกลาง), `setup_db.py` (Setup) | `tests/test_db_*.py` |
 | EMA200 Lab research observer | `backend/ema200_lab/` (`detector.py`, `backfill.py`, `tracker.py`, `analytics.py`, `live.py`, `db.py`, `config.json`) | `docs/ema200_lab.md` ? `tests/test_ema200_lab*.py` (??????? logic ????) |
 
+| กติกา BREAKOUT/PA (fast-call 2A/2B + watch 15 แท่ง + c6 PA ย้อนหลัง) | `backend/setup_scorer.py`, `backend/setup_feed.py`, `backend/breakout_watch.py`, `backend/db/schema.py` (`breakout_watches`) | `docs/breakout_rules_2026-12-18.md` · `tests/test_breakout_rules.py` · **logic เทรด — อนุมัติโดยเจ้าของ 2026-12-18** |
 | Tick Touch Research (เวลาถือ M1=15m/M5=30m+rescue) | `backend/tick_touch_config.json`, `backend/tick_touch_config.py`, `backend/tick_touch_research.py`, `backend/db/tick_touch.py` | `docs/tick_touch_research.md` · `tests/test_time_horizons.py` · hook research-only ใน `setup_feed.py:_check_tick_touch/_resolve_pending_signals` || ราคา/Deriv WS | `data_feed/deriv_feed.py` | `tests/test_deriv_feed.py` |
 | เวลาตลาด/fallback symbol | `market_hours.py` | `tests/test_market_hours.py` |
 | Telegram | `telegram.py` | `tests/test_telegram.py` |

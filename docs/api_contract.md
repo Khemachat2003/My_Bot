@@ -105,3 +105,10 @@
 | Method | Path | ข้อมูลเข้า | คืน (เพิ่มต่อท้าย) |
 |---|---|---|---|
 | GET | `/api/models` | - | registry rows เพิ่ม `is_active` (1 = production จริง), `model_hash` (sha256 ไฟล์), `artifact` (path persisted); field เดิมครบ |
+
+
+## อัปเดต 2026-12-18 (PA zone / S-R zone log / markers fields)
+| Method | Path | ข้อมูลเข้า | คืน (เพิ่มต่อท้าย) |
+|---|---|---|---|
+| GET | `/api/sr-zones` | `symbol?`, `timeframe?`, `limit`(≤500) | list S/R zones ที่ log จาก signal ที่ PA ผ่าน (`zone_low/high`, `pa_type`, `pa_bar_time`, `pa_zone_low/high`, `pa_bars_back`) |
+| GET | `/api/signals/markers` | เดิม | SETUP markers เพิ่ม `pa_passed, pa_type, pa_bar, sr_zone_low, sr_zone_high, pa_zone_low, pa_zone_high, pa_bars_back, sr_zone_logged` (field เดิมครบ) |

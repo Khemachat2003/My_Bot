@@ -35,6 +35,17 @@ def get_tick_touch_stats(_auth=Depends(require_auth)):
     return db.fetch_tick_touch_stats()
 
 
+@router.get("/api/sr-zones")
+def get_sr_zones(
+    symbol: str | None = Query(None),
+    timeframe: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    _auth=Depends(require_auth),
+):
+    """S/R zone log ที่บันทึกจากแท่งสัญญาณที่ PA ผ่าน (2026-12-18)"""
+    return db.fetch_recent_sr_zones(symbol=symbol, timeframe=timeframe, limit=limit)
+
+
 @router.get("/api/signals/markers")
 def get_signal_markers(
     symbol: str = Query("frxXAUUSD"),
@@ -67,6 +78,14 @@ def get_signal_markers(
 
     markers = []
     for r in setup_rows:
+        try:
+            _log_rb = json.loads(r.get("conditions_log_json") or "{}")
+        except Exception:
+            _log_rb = {}
+        _c6 = _log_rb.get("c6_pa") or {}
+        _c12 = _log_rb.get("c12_sr_zone") or {}
+        # live ใหม่: c6_pa มี pa_bar ครบ; ข้อมูลเก่าที่ backfill: ใช้ _pa_zone
+        _pa = _c6 if _c6.get("pa_bar") else (_log_rb.get("_pa_zone") or _c6)
         m = {
             "type": "SETUP",
             "ts": r.get("signal_time"),
@@ -74,7 +93,7 @@ def get_signal_markers(
             "direction": r.get("direction"),
             "result": r.get("result"),
             "importance": r.get("importance"),
-            "touch_case": (json.loads(r.get("conditions_log_json") or "{}")).get("_touch_case", ""),
+            "touch_case": _log_rb.get("_touch_case", ""),
             "id": r.get("id"),
         }
         cfd = cfd_map.get(("SETUP", r.get("id")), {})
@@ -92,6 +111,16 @@ def get_signal_markers(
         m["timeframe"] = r.get("timeframe")
         m["score"] = r.get("score")
         m["total"] = r.get("total")
+        # additive (2026-12-18): PA / S-R zone สำหรับวาดกราฟ + ตรวจย้อนหลัง
+        m["pa_passed"] = bool(_pa.get("pass"))
+        m["pa_type"] = _pa.get("pa_type")
+        m["pa_bar"] = _pa.get("pa_bar")
+        m["sr_zone_low"] = _pa.get("sr_zone_low")
+        m["sr_zone_high"] = _pa.get("sr_zone_high")
+        m["pa_zone_low"] = _pa.get("pa_zone_low")
+        m["pa_zone_high"] = _pa.get("pa_zone_high")
+        m["pa_bars_back"] = _pa.get("pa_bars_back")
+        m["sr_zone_logged"] = bool(_c12.get("pass"))
         markers.append(m)
     for r in ml_rows:
         m = {

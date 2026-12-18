@@ -94,6 +94,10 @@ from backend.db.signals_setup import (  # noqa: F401
     insert_setup_signal,
     update_setup_signal_result,
 )
+from backend.db.sr_zones import (  # noqa: F401
+    fetch_recent_sr_zones,
+    insert_sr_zone,
+)
 from backend.db.stats import (  # noqa: F401
     _compute_stats,
     _compute_stats_by_timeframe,

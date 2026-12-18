@@ -195,12 +195,40 @@ function drawLWChart(prices,markers,tf,opts){
     return cand;
   };
   const placedSignalMarkers=[];
+  const paMarkerList=[];
+  const _paSeen=new Set();
   const sigMarkerList=(markers||[]).filter(m=>m&&m.ts&&m.price!=null&&m.direction).map(m=>{
     // SETUP marker วางบนแท่งที่ประเมินจริง (ย้อน timeframe ของสัญญาณ) — ML วางบนแท่งปัจจุบัน
     const barTime=snapToBar({t:m.ts},markerBarShiftSec(m)); if(barTime==null) return null;
     // markerStyle: RB เขียว/แดง · ML ฟ้า/ม่วง — แยกจาก fractal (วงกลมทอง/เทา)
     // Redesign core: ไม่ใส่ข้อความบน canvas — รายละเอียดแสดงเมื่อแตะ marker/ใช้รายการสัญญาณแทน
     placedSignalMarkers.push({logical:barTimes.indexOf(barTime), time:barTime, raw:m});
+    // 2026-12-18: mark แท่ง PA (historical rejection candle) ด้วยสี่เหลี่ยมสีส้ม + ตัวอักษร PA
+    if(m.type==='SETUP' && m.pa_passed && m.pa_bar){
+      const paTime=snapToBar({t:m.pa_bar},0);
+      if(paTime!=null){
+        const key=String(paTime)+'|'+String(m.pa_type||'');
+        if(!_paSeen.has(key)){
+          _paSeen.add(key);
+          paMarkerList.push({
+            time:paTime,
+            color:'#F59E0B',
+            position:m.direction==='CALL'?'aboveBar':'belowBar',
+            shape:'square',
+            text:'PA',
+          });
+        }
+        placedSignalMarkers.push({
+          logical:barTimes.indexOf(paTime), time:paTime,
+          raw:{
+            type:'PA', symbol:m.symbol, direction:m.direction, pa_type:m.pa_type,
+            pa_bar:m.pa_bar, price:m.price, timeframe:m.timeframe,
+            sr_zone_low:m.sr_zone_low, sr_zone_high:m.sr_zone_high,
+            pa_zone_low:m.pa_zone_low, pa_zone_high:m.pa_zone_high, ts:m.pa_bar,
+          },
+        });
+      }
+    }
     return {
       time:barTime,
       ...signalMarkerStyle(m),
@@ -219,7 +247,7 @@ function drawLWChart(prices,markers,tf,opts){
     }));
   }
   // C-10: marker ไปตาม series ที่กำลังแสดง (เส้น/แท่ง) — สัญญาณ ▲▼ โชว์ทุกโหมด (นี่คือหัวใจของ monitor)
-  const markerList=[...sigMarkerList,...fractalMarkers].sort((a,b)=>a.time-b.time);
+  const markerList=[...sigMarkerList,...paMarkerList,...fractalMarkers].sort((a,b)=>a.time-b.time);
   const targetSeries=chartType==='line'?lwLine:lwCandle;
   if(targetSeries) targetSeries.setMarkers(markerList);
   // fitContent เฉพาะครั้งแรก / เปลี่ยน TF / เปลี่ยน symbol — ไม่รบกวน zoom/pan ที่ผู้ใช้ตั้งไว้
@@ -309,6 +337,9 @@ function _showTrade(t){
   add(t.sl,'#EF5350',LightweightCharts.LineStyle.Dashed,'');
   add(t.tp1,'#FF9800',LightweightCharts.LineStyle.Dashed,'');
   add(t.tp2,'#26A69A',LightweightCharts.LineStyle.Dashed,'');
+  // 2026-12-18: แนวรับ/ต้านจากโซนสัญญาณ (CALL: low–open / PUT: open–high)
+  add(t.sr_zone_low,'#42A5F5',LightweightCharts.LineStyle.Solid,'');
+  add(t.sr_zone_high,'#AB47BC',LightweightCharts.LineStyle.Solid,'');
   // C-9 (mockup): position pills สีทับเส้น ENTRY/SL/TP ที่เลือก — ขยับตาม price scale ผ่าน window.__lwRepill
   _pillData=[];
   if(t.entry!=null) _pillData.push({price:Number(t.entry),kind:'entry',
@@ -316,6 +347,10 @@ function _showTrade(t){
   if(t.sl!=null) _pillData.push({price:Number(t.sl),kind:'sl',text:`SL ${Number(t.sl).toFixed(2)}`});
   if(t.tp1!=null) _pillData.push({price:Number(t.tp1),kind:'tp',text:`T1 ${Number(t.tp1).toFixed(2)}`});
   if(t.tp2!=null) _pillData.push({price:Number(t.tp2),kind:'tp',text:`T2 ${Number(t.tp2).toFixed(2)}`});
+  if(t.sr_zone_low!=null) _pillData.push({price:Number(t.sr_zone_low),kind:'sr',
+    text:`${t.direction==='CALL'?'LOW':'OPEN'} ${Number(t.sr_zone_low).toFixed(2)}`});
+  if(t.sr_zone_high!=null) _pillData.push({price:Number(t.sr_zone_high),kind:'sr',
+    text:`${t.direction==='CALL'?'OPEN':'HIGH'} ${Number(t.sr_zone_high).toFixed(2)}`});
   _renderPills();
 }
 

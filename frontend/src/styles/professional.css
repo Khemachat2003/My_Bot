@@ -261,6 +261,7 @@
 .fx-pro .chart-tooltip.show{display:block;}
 .fx-pro .pos-pills{left:auto;right:6px;width:58px;pointer-events:none;}
 .fx-pro .pos-pill{left:auto;right:0;max-width:58px;height:18px;padding:0 5px;font-size:9px;line-height:18px;overflow:hidden;text-overflow:ellipsis;}
+.fx-pro .pos-pill.sr{background:rgba(66,165,245,.22);color:#90CAF9;border:1px solid rgba(66,165,245,.55);}
 .fx-pro .lw-modehint{top:auto;bottom:12px;font-family:var(--font-body);background:var(--surface-alt);color:var(--text);border-color:var(--border);box-shadow:var(--shadow-sm);}
 .fx-pro .lw-pane-label{color:var(--dim);}
 @media(min-width:769px){

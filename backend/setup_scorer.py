@@ -366,14 +366,167 @@ def _classify_candle_pa(
     return None
 
 
+def _breakout_fast_call_rule(o: float, h: float, lo: float, c: float, e200: float) -> str | None:
+    """แท่ง BREAKOUT ลง (เปิดเหนือ EMA200 → ปิดต่ำกว่า) ที่ส่ง CALL ได้ทันทีตามกติกาเจ้าของ:
+
+    A 'CALL_OPEN_GT_2X_CLOSE': ระยะ open→EMA > 2 × ระยะ close→EMA
+    B 'CALL_LOWER_WICK_GT_BODY': open→EMA ไม่กว้างกว่า close→EMA และ
+       ไส้ล่าง (close − low) > body (open − close) = PA ปฏิเสธราคาจริง
+    คืนชื่อกฎ หรือ None ถ้าไม่เข้าเงื่อนไข
+    """
+    if not (o > e200 and c < e200):
+        return None
+    dist_open = o - e200
+    dist_close = e200 - c
+    if dist_open <= 0 or dist_close <= 0:
+        return None
+    if dist_open > 2.0 * dist_close:
+        return "CALL_OPEN_GT_2X_CLOSE"
+    body = o - c
+    lower_wick = c - lo
+    if dist_open <= dist_close and body > 0 and lower_wick > body:
+        return "CALL_LOWER_WICK_GT_BODY"
+    return None
+
+
+def _sr_zone_for_bar(row: pd.Series, direction: str) -> tuple[float, float]:
+    """โซน S/R จากแท่ง (กติกาเจ้าของ 2026-12-18):
+    CALL (buy): เส้นราคาต่ำสุด (low) + เส้นราคาเปิด (open)
+    PUT (sell): เส้นราคาเปิด (open) + เส้นราคาสูงสุด (high)
+    คืน (zone_low, zone_high) เรียงจากน้อย→มาก
+    """
+    o = float(row["open"])
+    if str(direction).upper() == "PUT":
+        h = float(row["high"])
+        return (min(o, h), max(o, h))
+    lo = float(row["low"])
+    return (min(lo, o), max(lo, o))
+
+
+def _classify_rejection_pa(o: float, h: float, lo: float, c: float) -> str | None:
+    """คืนชนิด PA: Hammer / Inverted_Hammer / LowerWick_Rejection / UpperWick_Rejection
+    (ไส้ > body = การปฏิเสธราคาจริง) — คืน None ถ้าไม่ใช่"""
+    pa_type = _classify_candle_pa(o, h, lo, c)
+    body = abs(c - o)
+    lower = min(o, c) - lo
+    upper = h - max(o, c)
+    if pa_type in ("Hammer", "Inverted_Hammer"):
+        return pa_type
+    if body > 0 and lower > body and lower >= upper:
+        return "LowerWick_Rejection"
+    if body > 0 and upper > body and upper > lower:
+        return "UpperWick_Rejection"
+    return pa_type if pa_type != "Doji" else None
+
+
+def _check_pa_confirmation_history(
+    df: pd.DataFrame,
+    direction: str,
+    zone_lo: float | None = None,
+    zone_hi: float | None = None,
+    atr: float | None = None,
+    tol_atr: float = 0.5,
+    lookback: int = 1000,
+) -> dict:
+    """c6_pa (v3 2026-12-18 ตามเจ้าของ): ย้อนดูอดีตได้ไกลสูงสุด `lookback` แท่ง
+    ไม่จำกัดแค่ 10-15 แท่ง — หาแท่ง PA ไส้ปฏิเสธราคา (ไส้ > body) ที่ "ราคาอยู่ใกล้โซนเดียวกัน"
+    กับโซนของแท่งสัญญาณ (CALL: low..open / PUT: open..high) ภายใน tol = tol_atr × ATR
+
+    CALL: Hammer, LowerWick_Rejection
+    PUT : Inverted_Hammer, UpperWick_Rejection
+    คืน pa_type, pa_bar, pa_bars_back, pa_zone_low/high, sr_zone_low/high
+    """
+    if df is None or df.empty:
+        return {"pass": False, "note": "ไม่มีข้อมูลให้ตรวจ PA"}
+    if zone_lo is None or zone_hi is None:
+        zone_lo, zone_hi = _sr_zone_for_bar(df.iloc[-1], direction)
+    zone_lo, zone_hi = float(min(zone_lo, zone_hi)), float(max(zone_lo, zone_hi))
+    tol = abs(float(atr or 0.0)) * float(tol_atr or 0.0)
+    n = max(1, int(lookback or 1000))
+    allowed = {
+        "CALL": {"Hammer", "LowerWick_Rejection"},
+        "PUT": {"Inverted_Hammer", "UpperWick_Rejection"},
+    }.get(str(direction).upper(), set())
+    window = df.iloc[-min(len(df), n) :]
+    scanned = 0
+    for bars_back, (ts, row) in enumerate(window.iloc[::-1].iterrows()):
+        scanned += 1
+        o, h, lo, c = (
+            float(row["open"]),
+            float(row["high"]),
+            float(row["low"]),
+            float(row["close"]),
+        )
+        pa_type = _classify_rejection_pa(o, h, lo, c)
+        if pa_type not in allowed:
+            continue
+        cand_lo, cand_hi = _sr_zone_for_bar(row, direction)
+        if cand_lo <= zone_hi + tol and cand_hi >= zone_lo - tol:
+            body = abs(c - o)
+            lower = min(o, c) - lo
+            upper = h - max(o, c)
+            wick_val = lower if pa_type in ("Hammer", "LowerWick_Rejection") else upper
+            return {
+                "pass": True,
+                "pa_type": pa_type,
+                "pa_bar": str(ts),
+                "pa_bars_back": bars_back,
+                "pa_lookback_scanned": scanned,
+                "pa_zone_low": round(cand_lo, 6),
+                "pa_zone_high": round(cand_hi, 6),
+                "sr_zone_low": round(zone_lo, 6),
+                "sr_zone_high": round(zone_hi, 6),
+                "note": (
+                    f"PA {pa_type} ที่แท่ง {ts} (ย้อนหลัง {bars_back} แท่ง / สแกน {scanned}) · "
+                    f"body={body:.5f} wick={wick_val:.5f} · โซนเก่า {cand_lo:.2f}–{cand_hi:.2f} "
+                    f"ทับโซนสัญญาณ {zone_lo:.2f}–{zone_hi:.2f} (±{tol:.2f})"
+                ),
+            }
+    return {
+        "pass": False,
+        "pa_lookback_scanned": scanned,
+        "sr_zone_low": round(zone_lo, 6),
+        "sr_zone_high": round(zone_hi, 6),
+        "note": (
+            f"ไม่พบ PA ตรงทิศ {direction or '-'} ในโซน {zone_lo:.2f}–{zone_hi:.2f} "
+            f"(±{tol:.2f}) ย้อนหลัง {scanned} แท่ง (สูงสุด {n} แท่ง)"
+        ),
+    }
+
+
 def _cond6_pa_confirmation(
+    df: pd.DataFrame,
+    direction: str,
+    zone: dict | None = None,
+    divergence_confirmed: bool | None = None,
+    frac_zones_all=None,
+    lookback: int = 1000,
+    zone_lo: float | None = None,
+    zone_hi: float | None = None,
+    atr: float | None = None,
+    tol_atr: float = 0.5,
+) -> dict:
+    """PA confirmation — เวอร์ชัน 2026-12-18: ตรวจ PA ย้อนหลังตามโซนราคา
+    (ย้อนไกลสุด lookback แท่ง; ไม่บังคับ zone/RSI divergence เดิม) และระบุชนิด PA"""
+    return _check_pa_confirmation_history(
+        df,
+        direction,
+        zone_lo=zone_lo,
+        zone_hi=zone_hi,
+        atr=atr,
+        tol_atr=tol_atr,
+        lookback=lookback,
+    )
+
+
+def _cond6_pa_confirmation_legacy(
     df: pd.DataFrame,
     direction: str,
     zone: dict | None,
     divergence_confirmed: bool,
     frac_zones_all=None,
 ) -> dict:
-    """PA confirmation — ตรวจ **เฉพาะแท่งปิดล่าสุด** ว่าเป็น Hammer/Inverted-Hammer/Doji
+    """(legacy — เก็บไว้อ้างอิง) PA confirmation — ตรวจ **เฉพาะแท่งปิดล่าสุด** ว่าเป็น Hammer/Inverted-Hammer/Doji
     ตามสูตรสเปก (body/shadow ratio) และเช็คว่าอยู่ในระนาบราคาของ 'โซน Fractal S/R'
     (จาก c1) ไหม — special case: ถ้าตรงกับตัว fractal price เป๊ะ ระบุ 'PA point'
 
@@ -764,6 +917,8 @@ def score_setup(
     h1_trend: str | None = None,
     direction_override: str | None = None,
     h1_closes: pd.Series | None = None,
+    breakout_confirmation: str | None = None,
+    sr_zone_history: list[dict] | None = None,
 ) -> SetupResult:
     cfg = load_config() or {}
     max_score = 11
@@ -815,19 +970,36 @@ def score_setup(
     dist200 = abs(last_close - e200) / e200 * 100.0
     touched, touch_note, touch_case = _ema200_touch检测(df, ema200)
     near_ema200 = dist200 <= float(cfg.get("ema200_near_tol_pct", 0.20)) or touched
-    importance1 = touched
+    bar_last = df.iloc[-1]
+    o_last, h_last, l_last, c_last = (
+        float(bar_last["open"]),
+        float(bar_last["high"]),
+        float(bar_last["low"]),
+        float(bar_last["close"]),
+    )
+    fast_call_rule = _breakout_fast_call_rule(o_last, h_last, l_last, c_last, e200)
+    # กติกา 2026-12-18: เปิด/ปิดคนละฝั่ง EMA200 = BREAKOUT เสมอ
+    # (ยกเว้น research path TICK ที่คง classification เดิมไว้)
+    crossed_ema200 = (o_last > e200 > c_last) or (o_last < e200 < c_last)
+    if crossed_ema200 and timeframe != "TICK":
+        touch_case = "BREAKOUT"
+        touched = True
+    importance1 = touched or bool(breakout_confirmation)
 
     # ── Determine trend direction from EMA order ──
     trend_align_up = e50 > e100 > e200
     trend_align_down = e50 < e100 < e200
 
     if direction_override in ("CALL", "PUT"):
-        # research path (tick_touch): บังคับทิศตาม classify_ema200_touch (ฝั่งที่แท่งปิด)
-        # → c1-c11 + เกต v2 ตัดสิน "ไม้เดียวกับทิศที่บันทึกผล WIN/LOSE"
-        #   (แก้ทิศกลับไม้: ก่อนหน้าเกตใช้ทิศจากการเรียง EMA ซึ่งขัด classify ~51%
-        #    ทำให้สถิติ shadow ใน tick_touch_log วัดเกตแบบกลับไม้)
+        # research path (tick_touch) / breakout watch confirmation: บังคับทิศ
         direction = direction_override
-        bias = "EMA200_BOUNCE_UP" if direction == "CALL" else "EMA200_BOUNCE_DOWN"
+        if breakout_confirmation:
+            bias = f"BREAKOUT_CONFIRM_{breakout_confirmation}"
+        else:
+            bias = "EMA200_BOUNCE_UP" if direction == "CALL" else "EMA200_BOUNCE_DOWN"
+    elif fast_call_rule:
+        # กติกาเจ้าของ: BREAKOUT ลงที่เข้าเงื่อนไข 2A/2B → CALL ทันที
+        direction, bias = "CALL", "BREAKOUT_FAST_CALL"
     elif trend_align_up:
         direction, bias = "CALL", "BULLISH_TREND"
     elif trend_align_down:
@@ -902,12 +1074,15 @@ def score_setup(
     )
     cond["c5_adx"] = _cond5_adx(adx_val)
     _frac_zones_all = [(p, "H") for _, p in piv_h5] + [(p, "L") for _, p in piv_l5]
+    _zone_lo, _zone_hi = _sr_zone_for_bar(bar_last, direction)
     cond["c6_pa"] = _cond6_pa_confirmation(
         df,
         direction,
-        zone=cond["c1_fractal_sr"].get("zone"),
-        divergence_confirmed=cond["c4_rsi_div"]["pass"],
-        frac_zones_all=_frac_zones_all,
+        zone_lo=_zone_lo,
+        zone_hi=_zone_hi,
+        atr=atr_val,
+        tol_atr=float(cfg.get("pa_zone_tol_atr", 0.5)),
+        lookback=int(cfg.get("pa_history_max_bars", 1000) or 1000),
     )
     cond["c7_fractal_trend"] = _cond7_fractal_trend(structure, direction)
     cond["c8_grip"] = _cond8_grip(e200, cfg, symbol)
@@ -925,7 +1100,7 @@ def score_setup(
     # ════════════════════════════════════════════════════════════════════════
 
     if importance1:
-        # ═══ IMPORTANCE 1: แตะ EMA200 → FIRE ทันที (เก็บ log ทุก checklist ไว้วิเคราะห์น้ำหนัก) ═══
+        # ═══ IMPORTANCE 1: แตะ EMA200 — มีกติกา BREAKOUT (2026-12-18) ═══
         importance = 1
         tier = "FIRE"
         entry_trigger = True
@@ -945,6 +1120,27 @@ def score_setup(
             f"เข้า {direction} | กรุณาสังเกตว่าเข้าจุดไหน winrate ดีสุด",
         ]
 
+        if breakout_confirmation:
+            # ยืนยันจาก breakout watch (true/fake) — ต้องยิงตามทิศที่กำหนด
+            note_parts.insert(
+                0,
+                f"✅ BREAKOUT CONFIRMED [{breakout_confirmation}] → {direction}",
+            )
+        elif fast_call_rule:
+            # กติกาเจ้าของ 2A/2B: BREAKOUT ลงที่เข้าเงื่อนไข → CALL ได้ทันที
+            note_parts.insert(
+                0,
+                f"⚡ BREAKOUT FAST CALL [{fast_call_rule}] → CALL ทันที (ปิดใต้ EMA200)",
+            )
+        elif touch_case == "BREAKOUT":
+            # แท่งเบรกปกติ: ห้าม FIRE ทันที — รอเฝ้า 15 แท่ง (true/fake)
+            tier = "WATCH"
+            entry_trigger = False
+            note_parts.insert(
+                0,
+                "⏳ BREAKOUT — รอเฝ้า 15 แท่งถัดไป (true = retest reject / fake = ปิดกลับฝั่งเดิม)",
+            )
+
         # ── V2 GATES — เกต Importance-1 ตามหลักฐานงานวิจัย (แผน setup v2) ──
         v2_pass, v2_reasons, v2_shadow = _eval_v2_gates(
             cfg,
@@ -958,9 +1154,8 @@ def score_setup(
         if v2_shadow:
             v2_state = "PASS" if v2_pass else f"FAIL ({', '.join(v2_reasons)})"
             note_parts.append(f"[v2 SHADOW: {v2_state}]")
-        elif not v2_pass:
-            # enforce (P2) — ไม่ผ่านเกต → ไม่ FIRE (ใช้ tier WATCH ที่มีอยู่แล้ว
-            # เพื่อไม่เพิ่ม enum ใหม่ในระบบ/API)
+        elif not v2_pass and not breakout_confirmation:
+            # enforce (P2) — ไม่ผ่านเกต → ไม่ FIRE
             tier = "WATCH"
             entry_trigger = False
             note_parts.insert(0, f"⏸ V2 GATE ไม่ผ่าน: {', '.join(v2_reasons)}")
@@ -1016,6 +1211,57 @@ def score_setup(
         }
         cond["_h1_trend"] = h1_trend or ""
 
+    # 2026-12-18 breakout metadata (คีย์ "_" — หลังคำนวณ details/score แล้ว)
+    if breakout_confirmation:
+        cond["_breakout_status"] = breakout_confirmation
+        cond["_breakout_confirmation"] = breakout_confirmation
+    elif importance1 and touch_case == "BREAKOUT":
+        if fast_call_rule:
+            cond["_breakout_status"] = "FAST_CALL"
+            cond["_breakout_fast_call_rule"] = fast_call_rule
+        else:
+            cond["_breakout_status"] = "WAIT_WATCH"
+            cond["_breakout_side"] = "DOWN" if last_close < e200 else "UP"
+
+    # c12_sr_zone (research checklist ข้อ 12 — วัดผลก่อนยังไม่ถ่วงคะแนน)
+    # ผ่านเมื่อโซนของแท่งสัญญาณทับ/ใกล้กับ S/R zone ที่เคยบันทึกจาก PA ในอดีต
+    if sr_zone_history is not None:
+        zlo, zhi = _sr_zone_for_bar(bar_last, direction)
+        tol12 = abs(float(atr_val)) * float(cfg.get("pa_zone_tol_atr", 0.5))
+        matched = None
+        for z in sr_zone_history or []:
+            try:
+                zl = float(z.get("zone_low"))
+                zh = float(z.get("zone_high"))
+            except Exception:
+                continue
+            if zl <= zhi + tol12 and zh >= zlo - tol12:
+                matched = z
+                break
+        if matched is not None:
+            cond["c12_sr_zone"] = {
+                "pass": True,
+                "note": (
+                    f"ทับโซน S/R ที่เคย log ไว้ {float(matched['zone_low']):.2f}–"
+                    f"{float(matched['zone_high']):.2f} (PA {matched.get('pa_type') or '-'} "
+                    f"@ {matched.get('signal_time') or matched.get('pa_bar_time') or '-'}) | "
+                    f"โซนสัญญาณ {zlo:.2f}–{zhi:.2f}"
+                ),
+                "zone_low": round(zlo, 6),
+                "zone_high": round(zhi, 6),
+                "matched_signal_id": matched.get("signal_id"),
+            }
+        else:
+            cond["c12_sr_zone"] = {
+                "pass": False,
+                "note": (
+                    f"ไม่พบ S/R zone ที่เคย log ไว้ทับโซน {zlo:.2f}–{zhi:.2f} "
+                    f"(±{tol12:.2f}; ประวัติ {len(sr_zone_history or [])} โซน)"
+                ),
+                "zone_low": round(zlo, 6),
+                "zone_high": round(zhi, 6),
+            }
+
     return SetupResult(
         timeframe=timeframe,
         target_hold_minutes=target_hold_minutes,
@@ -1039,5 +1285,7 @@ def score_setup(
         conditions_passed=passed_count,
         conditions_total=11,
         conditions_log=cond,
-        touch_case=touch_case if importance1 else "",
+        touch_case=("BREAKOUT" if breakout_confirmation else (touch_case or ""))
+        if importance1
+        else "",
     )

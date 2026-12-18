@@ -48,7 +48,7 @@ function _v2Chip(log) {
 }
 
 function _conditionRows(log) {
-  return SETUP_STEPS.map(([key, label]) => {
+  const base = SETUP_STEPS.map(([key, label]) => {
     const detail = log[key] || {};
     const frac = Number(detail.frac ?? detail.pass ?? 0);
     const state = frac >= 0.999 ? 'pass' : frac > 0 ? 'part' : 'fail';
@@ -61,6 +61,16 @@ function _conditionRows(log) {
       ${note}
     </div>`;
   }).join('');
+  const z = log.c12_sr_zone;
+  if (!z) return base;
+  const ok = !!z.pass;
+  const zNote = z.note ? `<span class="note">${_esc(z.note)}</span>` : '';
+  return base + `<div class="check-row">
+      <span class="check-ico ${ok ? 'pass' : 'fail'}">${ok ? '✓' : '✕'}</span>
+      <span class="name">12. S/R Zone (PA log)</span>
+      <span class="fp-num fp-muted">${ok ? '100%' : '0%'}</span>
+      ${zNote}
+    </div>`;
 }
 
 function renderSetupCompact(s) {

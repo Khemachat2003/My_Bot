@@ -189,6 +189,49 @@ def init_db() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_tto_log ON tick_touch_outcomes(log_id);
 
+        -- BREAKOUT WATCH (research/signal guardrail 2026-12-18): เฝ้าแท่งเบรก EMA200 15 แท่ง
+        CREATE TABLE IF NOT EXISTS breakout_watches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL DEFAULT 'M5',
+            side TEXT NOT NULL,                        -- DOWN / UP (ทิศที่เบรก)
+            breakout_bar_open_utc TEXT NOT NULL,
+            breakout_bar_close_utc TEXT NOT NULL,
+            breakout_ema REAL,
+            max_bars INTEGER NOT NULL DEFAULT 15,
+            bars_seen INTEGER NOT NULL DEFAULT 0,
+            last_eval_bar_close_utc TEXT,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',     -- ACTIVE / TRUE_BREAK / FAKE_BREAK / EXPIRED / CANCELLED
+            resolved_bar_close_utc TEXT,
+            signal_id INTEGER,
+            note TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT,
+            UNIQUE(symbol, timeframe, breakout_bar_close_utc)
+        );
+        CREATE INDEX IF NOT EXISTS idx_breakout_watch_active
+            ON breakout_watches(symbol, timeframe, status);
+
+        -- S/R ZONE LOG (2026-12-18): โซนแนวรับ/ต้านจากแท่งสัญญาณที่ PA ผ่าน (CALL: low..open / PUT: open..high)
+        CREATE TABLE IF NOT EXISTS sr_zones (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            signal_id INTEGER,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL DEFAULT 'M5',
+            direction TEXT NOT NULL,
+            signal_time TEXT NOT NULL,
+            zone_low REAL NOT NULL,
+            zone_high REAL NOT NULL,
+            pa_type TEXT,
+            pa_bar_time TEXT,
+            pa_zone_low REAL,
+            pa_zone_high REAL,
+            pa_bars_back INTEGER,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sr_zones_symbol
+            ON sr_zones(symbol, timeframe, id DESC);
+
         -- MODEL REGISTRY (ติดตาม version โมเดล ใช้ A/B เปรียบเทียบ) -----------
         CREATE TABLE IF NOT EXISTS model_registry (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

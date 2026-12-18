@@ -513,6 +513,113 @@ class SetupFeedEngine:
         except Exception:
             return None, None, None, None
 
+    def _process_breakout_watch(
+        self, df_tf: pd.DataFrame, tf_label: str, minutes: int, hold_min: int, result, now
+    ):
+        """BREAKOUT watch (2026-12-18): แท่งเบรกไม่ยิงทันที เฝ้า 15 แท่งของ TF นั้น
+        true = กลับมา reject ที่ EMA200 → ยิงตามทิศเบรก; fake = ปิดกลับฝั่งเดิม → ยิงสวนทาง
+        state เก็บในตาราง breakout_watches (persisted ข้าม restart/deploy)"""
+        try:
+            from backend import breakout_watch as bw
+        except Exception:
+            return None
+        try:
+            if df_tf is None or df_tf.empty:
+                return None
+            bar_open = pd.Timestamp(df_tf.index[-1])
+            bar_close = bar_open + pd.Timedelta(minutes=int(minutes))
+            bar_close_iso = bar_close.isoformat()
+            row = df_tf.iloc[-1]
+            h, lo, c = float(row["high"]), float(row["low"]), float(row["close"])
+            e200 = float(result.ema200_price)
+            active = bw.fetch_active_watch(self.symbol, tf_label)
+            if (
+                active
+                and bar_close_iso > str(active["breakout_bar_close_utc"])
+                and active.get("last_eval_bar_close_utc") != bar_close_iso
+            ):
+                bars_seen = int(active["bars_seen"]) + 1
+                status, rule, direction = bw.evaluate_bar(active["side"], h, lo, c, e200)
+                if status and direction:
+                    bw.finish_watch(
+                        active["id"],
+                        status,
+                        bars_seen,
+                        bar_close_iso,
+                        note=f"{rule} @ EMA200 {e200:.5f}",
+                    )
+                    try:
+                        zone_history_w = db.fetch_recent_sr_zones(
+                            symbol=self.symbol, timeframe=tf_label, limit=200
+                        )
+                    except Exception:
+                        zone_history_w = []
+                    confirmed = score_setup(
+                        df_tf,
+                        timeframe=tf_label,
+                        target_hold_minutes=hold_min,
+                        symbol=self.symbol,
+                        h1_trend=self._h1_trend,
+                        direction_override=direction,
+                        h1_closes=self._h1_closes,
+                        breakout_confirmation=rule,
+                        sr_zone_history=zone_history_w,
+                    )
+                    print(
+                        f"[SetupFeed:{self.symbol}] BREAKOUT {status} [{tf_label}] "
+                        f"side={active['side']} → {direction} ({rule}) @ {bar_close_iso}"
+                    )
+                    return {
+                        "result": confirmed,
+                        "watch_id": int(active["id"]),
+                        "status": status,
+                        "rule": rule,
+                    }
+                max_bars = int(active.get("max_bars") or 15)
+                if bars_seen >= max_bars:
+                    bw.finish_watch(
+                        active["id"],
+                        "EXPIRED",
+                        bars_seen,
+                        bar_close_iso,
+                        note="ครบ max_bars ไม่ยืนยัน",
+                    )
+                    print(
+                        f"[SetupFeed:{self.symbol}] BREAKOUT watch #{active['id']} "
+                        f"หมดเวลา {bars_seen}/{max_bars} แท่ง [{tf_label}]"
+                    )
+                else:
+                    bw.update_watch_progress(active["id"], bars_seen, bar_close_iso)
+
+            # สร้าง watch ใหม่เมื่อเป็นแท่ง BREAKOUT ที่ต้องรอ (result.entry_trigger False)
+            if (
+                result.touched_ema200
+                and result.touch_case == "BREAKOUT"
+                and not result.entry_trigger
+            ):
+                active_now = bw.fetch_active_watch(self.symbol, tf_label)
+                if active_now is None:
+                    side = "DOWN" if c < e200 else "UP"
+                    max_bars = _int_env("BREAKOUT_WATCH_BARS", 15)
+                    wid = bw.create_watch(
+                        symbol=self.symbol,
+                        timeframe=tf_label,
+                        side=side,
+                        breakout_bar_open_utc=bar_open.isoformat(),
+                        breakout_bar_close_utc=bar_close_iso,
+                        breakout_ema=e200,
+                        max_bars=max_bars,
+                        note=f"wait true/fake {tf_label} side={side}",
+                    )
+                    print(
+                        f"[SetupFeed:{self.symbol}] BREAKOUT watch #{wid} [{tf_label}] "
+                        f"{side} เฝ้า {max_bars} แท่ง"
+                    )
+        except Exception:
+            print(f"[SetupFeed:{self.symbol}] breakout watch error:")
+            traceback.print_exc()
+        return None
+
     # 🎯 ตรวจ 9 Checklist ต่อ timeframe → บันทึก setup_scores เสมอ, ยิงสัญญาณเมื่อ trigger ใหม่
     def _check_setup_scorer(self, now: pd.Timestamp):
         # 🛡️ กัน crash: ถ้า seed buffer ล้มเหลว buffer จะเป็น DataFrame ว่าง (RangeIndex)
@@ -550,6 +657,12 @@ class SetupFeedEngine:
                 continue
 
             try:
+                zone_history = db.fetch_recent_sr_zones(
+                    symbol=self.symbol, timeframe=tf_label, limit=200
+                )
+            except Exception:
+                zone_history = []
+            try:
                 result = score_setup(
                     df_tf,
                     timeframe=tf_label,
@@ -557,6 +670,7 @@ class SetupFeedEngine:
                     symbol=self.symbol,
                     h1_trend=self._h1_trend,
                     h1_closes=self._h1_closes,
+                    sr_zone_history=zone_history,
                 )
                 setup_db.insert_setup_score(now.isoformat(), result, symbol=self.symbol)
             except Exception:
@@ -564,8 +678,19 @@ class SetupFeedEngine:
                 traceback.print_exc()
                 continue
 
+            watch_meta = None
+            try:
+                watch_meta = self._process_breakout_watch(
+                    df_tf, tf_label, minutes, hold_min, result, now
+                )
+                if watch_meta is not None:
+                    result = watch_meta["result"]
+            except Exception:
+                print(f"[SetupFeed:{self.symbol}] breakout watch hook error:")
+                traceback.print_exc()
+
             was_triggered = self._last_entry_trigger.get(tf_label, False)
-            if result.entry_trigger and not was_triggered:
+            if result.entry_trigger and (not was_triggered or watch_meta is not None):
                 # 🚦 cooldown: ข้ามถ้ายังไม่ครบเวลาจากสัญญาณล่าสุดของ TF นี้ (อิง DB — กัน restart ยิงซ้ำ)
                 last_sig = db.fetch_last_setup_signal(timeframe=tf_label, symbol=self.symbol)
                 if last_sig:
@@ -636,6 +761,34 @@ class SetupFeedEngine:
                             default=str,
                         ),
                     )
+                    if watch_meta is not None:
+                        try:
+                            from backend import breakout_watch as bw
+
+                            bw.set_watch_signal(watch_meta["watch_id"], new_sig_id)
+                        except Exception:
+                            pass
+                    # S/R zone log: เฉพาะ сигналที่ PA (c6) ผ่าน
+                    try:
+                        c6 = (result.conditions_log or {}).get("c6_pa") or {}
+                        if c6.get("pass") and c6.get("sr_zone_low") is not None:
+                            db.insert_sr_zone(
+                                signal_id=new_sig_id,
+                                symbol=self.symbol,
+                                timeframe=tf_label,
+                                direction=result.direction,
+                                signal_time=now.isoformat(),
+                                zone_low=float(c6["sr_zone_low"]),
+                                zone_high=float(c6["sr_zone_high"]),
+                                pa_type=c6.get("pa_type"),
+                                pa_bar_time=c6.get("pa_bar"),
+                                pa_zone_low=c6.get("pa_zone_low"),
+                                pa_zone_high=c6.get("pa_zone_high"),
+                                pa_bars_back=c6.get("pa_bars_back"),
+                            )
+                    except Exception:
+                        print(f"[SetupFeed:{self.symbol}] sr_zone log error:")
+                        traceback.print_exc()
                     print(
                         f"[SetupFeed:{self.symbol}] บันทึกสัญญาณ ID #{new_sig_id} [{tf_label}] "
                         f"ลง setup_signals (รอวัดผลในอีก {hold_min} นาที)"
