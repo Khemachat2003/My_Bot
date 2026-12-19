@@ -84,3 +84,14 @@
   - #3390 (07:25–07:30 CALL): PA = LowerWick_Rejection แท่งเดียวกัน, close 3687.34 อยู่ในโซน `[3685.43, 3687.34]` → pass
 - `sr_zone_backfill`: ลบ `sr_zones` เดิมของ `signal_id` ก่อนคำนวณใหม่ทุกครั้ง → เคลียร์ผลเก่าที่ผิด; ต้องรัน `--limit 200` หลัง deploy รอบนี้
 - tests: เพิ่ม `test_pa_zone_green_red_actual_cases_change02`
+
+
+## 9) PA v5 — ค้นหา "แท่งราคาเก่า" ก่อน แล้วตรวจ PA แค่ 5 แท่งย้อนจากแท่งนั้น (2026-12-19)
+กติกาใหม่ c6_pa (`_check_pa_confirmation_history`):
+1. ช่วงราคาค้นหา: CALL = `close..low` · PUT = `close..high` ของแท่งสัญญาณ (±tol = `pa_zone_tol_atr×ATR`)
+2. ย้อนจากแท่งก่อนหน้า (ไม่รวมแท่งสัญญาณ) หา **แท่งล่าสุดที่ High/Low แตะ/อยู่ในช่วงราคานี้** (ไม่จำกัด 15 แท่ง; สูงสุด `pa_history_max_bars`=1000)
+3. ที่แท่งราคาเก่า (visit) นั้น + **ย้อนได้อีกไม่เกิน 5 แท่ง (6 แท่ง = 30 นาที M5)**:
+   - CALL: Hammer / LowerWick_Rejection · PUT: Inverted_Hammer / UpperWick_Rejection
+   - เจอ → pass; ระบุ `pa_type`, `pa_bar`, `pa_visit_bar`, `pa_bars_before_visit` (0..5), `pa_bars_back`, `pa_visit_bars_back`, `search_zone_low/high`
+   - ไม่เจอ → **fail ทันที** ไม่ไปหาจุดเก่ากว่านั้น ("นอกกรณีนี้ไม่ถือเป็น PA")
+4. `sr_zone_backfill` ลบ sr_zones เดิมต่อ signal_id แล้วคำนวณใหม่ทุกครั้ง

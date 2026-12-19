@@ -443,65 +443,121 @@ def _check_pa_confirmation_history(
     PUT : Inverted_Hammer, UpperWick_Rejection
     คืน pa_type, pa_bar, pa_bars_back, pa_zone_low/high, sr_zone_low/high
     """
-    if df is None or df.empty:
+    if df is None or df.empty or len(df) < 2:
         return {"pass": False, "note": "ไม่มีข้อมูลให้ตรวจ PA"}
+    last_idx = len(df) - 1
     last_row = df.iloc[-1]
     last_close = float(last_row["close"])
+    direction_u = str(direction or "").upper()
+    # ช่วงราคาที่ใช้ค้นหา "ราคาเก่าย้อนหลัง": CALL = close..low · PUT = close..high
+    if direction_u == "PUT":
+        search_lo = min(last_close, float(last_row["high"]))
+        search_hi = max(last_close, float(last_row["high"]))
+    else:
+        search_lo = min(float(last_row["low"]), last_close)
+        search_hi = max(float(last_row["low"]), last_close)
     sig_zone_lo, sig_zone_hi = _sr_zone_for_bar(last_row, direction)
     tol = abs(float(atr or 0.0)) * float(tol_atr or 0.0)
     n = max(1, int(lookback or 1000))
     allowed = {
         "CALL": {"Hammer", "LowerWick_Rejection"},
         "PUT": {"Inverted_Hammer", "UpperWick_Rejection"},
-    }.get(str(direction).upper(), set())
-    window = df.iloc[-min(len(df), n) :]
+    }.get(direction_u, set())
+    # 1) ย้อนหาวัน/แท่งล่าสุดก่อนหน้าที่ยังมีราคาอยู่ในช่วง close..low (หรือ close..high)
+    min_idx = max(0, last_idx - n)
+    visit_idx = None
     scanned = 0
-    for bars_back, (ts, row) in enumerate(window.iloc[::-1].iterrows()):
+    for i in range(last_idx - 1, min_idx - 1, -1):
         scanned += 1
+        row_i = df.iloc[i]
+        if float(row_i["low"]) <= search_hi + tol and float(row_i["high"]) >= search_lo - tol:
+            visit_idx = i
+            break
+    if visit_idx is None:
+        return {
+            "pass": False,
+            "pa_lookback_scanned": scanned,
+            "sr_zone_low": round(sig_zone_lo, 6),
+            "sr_zone_high": round(sig_zone_hi, 6),
+            "search_zone_low": round(search_lo, 6),
+            "search_zone_high": round(search_hi, 6),
+            "signal_close": round(last_close, 6),
+            "note": (
+                f"ไม่พบราคาเก่าย้อนหลังในช่วง {search_lo:.2f}–{search_hi:.2f} "
+                f"ใน {scanned} แท่ง (สูงสุด {n}) → ไม่ถือเป็น PA"
+            ),
+        }
+    # 2) ตรวจ PA ที่แท่ง visit แรกสุด; ถ้าไม่ใช่ ให้ย้อนได้อีกไม่เกิน 5 แท่ง (รวม 6 แท่ง = 30 นาที M5)
+    window_start = max(0, visit_idx - 5)
+    pa_idx = None
+    pa_type_found = None
+    for k in range(visit_idx, window_start - 1, -1):
+        rk = df.iloc[k]
         o, h, lo, c = (
-            float(row["open"]),
-            float(row["high"]),
-            float(row["low"]),
-            float(row["close"]),
+            float(rk["open"]),
+            float(rk["high"]),
+            float(rk["low"]),
+            float(rk["close"]),
         )
-        pa_type = _classify_rejection_pa(o, h, lo, c)
-        if pa_type not in allowed:
-            continue
-        cand_lo, cand_hi = _sr_zone_for_bar(row, direction)
-        # กติกา 2026-12-18 รอบ 2: ราคาปิดของแท่งสัญญาณต้องอยู่ในโซน PA เก่า (±tol)
-        if cand_lo - tol <= last_close <= cand_hi + tol:
-            body = abs(c - o)
-            lower = min(o, c) - lo
-            upper = h - max(o, c)
-            wick_val = lower if pa_type in ("Hammer", "LowerWick_Rejection") else upper
-            return {
-                "pass": True,
-                "pa_type": pa_type,
-                "pa_bar": str(ts),
-                "pa_bars_back": bars_back,
-                "pa_lookback_scanned": scanned,
-                "pa_zone_low": round(cand_lo, 6),
-                "pa_zone_high": round(cand_hi, 6),
-                "sr_zone_low": round(sig_zone_lo, 6),
-                "sr_zone_high": round(sig_zone_hi, 6),
-                "signal_close": round(last_close, 6),
-                "note": (
-                    f"PA {pa_type} ที่แท่ง {ts} (ย้อนหลัง {bars_back} แท่ง / สแกน {scanned}) · "
-                    f"body={body:.5f} wick={wick_val:.5f} · ราคาปิด {last_close:.2f} "
-                    f"อยู่ในโซน PA เก่า {cand_lo:.2f}–{cand_hi:.2f} (±{tol:.2f}) · "
-                    f"โซนสัญญาณ {sig_zone_lo:.2f}–{sig_zone_hi:.2f}"
-                ),
-            }
+        pa_t = _classify_rejection_pa(o, h, lo, c)
+        if pa_t in allowed:
+            pa_idx = k
+            pa_type_found = pa_t
+            break
+    visit_ts = str(df.index[visit_idx])
+    if pa_idx is None or pa_type_found is None:
+        return {
+            "pass": False,
+            "pa_lookback_scanned": scanned,
+            "pa_visit_bar": visit_ts,
+            "pa_visit_bars_back": last_idx - visit_idx,
+            "pa_window_bars_scanned": visit_idx - window_start + 1,
+            "sr_zone_low": round(sig_zone_lo, 6),
+            "sr_zone_high": round(sig_zone_hi, 6),
+            "search_zone_low": round(search_lo, 6),
+            "search_zone_high": round(search_hi, 6),
+            "signal_close": round(last_close, 6),
+            "note": (
+                f"ราคาเก่าล่าสุดที่ช่วง {search_lo:.2f}–{search_hi:.2f} คือแท่ง {visit_ts} "
+                f"(ย้อน {last_idx - visit_idx} แท่ง) แต่ไม่พบ PA ในแท่งนั้นและ 5 แท่งก่อนหน้า "
+                f"({visit_idx - window_start + 1} แท่ง = ≤30 นาที M5) → ไม่ถือเป็น PA"
+            ),
+        }
+    pa_row = df.iloc[pa_idx]
+    pa_lo, pa_hi = _sr_zone_for_bar(pa_row, direction)
+    o, h, lo, c = (
+        float(pa_row["open"]),
+        float(pa_row["high"]),
+        float(pa_row["low"]),
+        float(pa_row["close"]),
+    )
+    body = abs(c - o)
+    lower = min(o, c) - lo
+    upper = h - max(o, c)
+    wick_val = lower if pa_type_found in ("Hammer", "LowerWick_Rejection") else upper
+    pa_ts = str(df.index[pa_idx])
     return {
-        "pass": False,
+        "pass": True,
+        "pa_type": pa_type_found,
+        "pa_bar": pa_ts,
+        "pa_bars_back": last_idx - pa_idx,
+        "pa_bars_before_visit": visit_idx - pa_idx,
+        "pa_visit_bar": visit_ts,
+        "pa_visit_bars_back": last_idx - visit_idx,
+        "pa_window_bars_scanned": visit_idx - pa_idx + 1,
         "pa_lookback_scanned": scanned,
+        "pa_zone_low": round(pa_lo, 6),
+        "pa_zone_high": round(pa_hi, 6),
         "sr_zone_low": round(sig_zone_lo, 6),
         "sr_zone_high": round(sig_zone_hi, 6),
+        "search_zone_low": round(search_lo, 6),
+        "search_zone_high": round(search_hi, 6),
         "signal_close": round(last_close, 6),
         "note": (
-            f"ไม่พบ PA ตรงทิศ {direction or '-'} ใน {scanned} แท่ง (สูงสุด {n}) "
-            f"ที่มีโซนไส้ครอบราคาปิดสัญญาณ {last_close:.2f} (±{tol:.2f}) · "
-            f"โซนสัญญาณ {sig_zone_lo:.2f}–{sig_zone_hi:.2f}"
+            f"ราคาเก่าล่าสุดในช่วง {search_lo:.2f}–{search_hi:.2f} = แท่ง {visit_ts} "
+            f"(ย้อน {last_idx - visit_idx} แท่ง) · พบ PA {pa_type_found} ที่แท่ง {pa_ts} "
+            f"(ย้อน {last_idx - pa_idx} แท่ง / ก่อนแท่งราคาเก่า {visit_idx - pa_idx} แท่ง) · "
+            f"body={body:.5f} wick={wick_val:.5f} · โซน PA {pa_lo:.2f}–{pa_hi:.2f}"
         ),
     }
 

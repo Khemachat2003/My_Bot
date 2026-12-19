@@ -209,40 +209,45 @@ def test_setup_feed_watch_create_then_true_confirm(temp_db):
     assert row["status"] == "TRUE_BREAK" and row["bars_seen"] == 1
 
 
-def test_c6_pa_deep_lookback_and_price_proximity():
+def test_c6_pa_price_visit_then_5bars_window():
+    """กติกาใหม่: หาแท่งราคาเก่าล่าสุดที่เทรดในช่วง close..low ก่อน (ย้อนเกิน 15 แท่งได้)
+    แล้วตรวจ PA ที่แท่งนั้น + ย้อนได้ไม่เกิน 5 แท่ง (6 แท่ง = 30 นาที M5)"""
     idx = pd.date_range("2026-12-18 00:00", periods=300, freq="5min", tz="UTC")
     df = pd.DataFrame(
         {
-            "open": [100.0] * 300,
-            "high": [100.5] * 300,
-            "low": [99.5] * 300,
-            "close": [100.0] * 300,
+            "open": [110.0] * 300,
+            "high": [110.5] * 300,
+            "low": [109.5] * 300,
+            "close": [110.0] * 300,
         },
         index=idx,
     )
-    # PA Hammer เก่าเมื่อ 150 แท่งก่อน ในโซนราคา 99.0–100.2 (ใกล้โซนปัจจุบัน 99.5–100.3)
-    df.iloc[-150] = [100.2, 100.25, 99.0, 99.9]
-    res = _cond6_pa_confirmation(
-        df, "CALL", zone_lo=99.5, zone_hi=100.3, atr=1.0, tol_atr=0.5, lookback=300
-    )
+    # signal bar ล่าสุด: close 100.0, low 99.5 → ช่วงค้นหา 99.5–100.0
+    df.iloc[-1] = [100.5, 100.8, 99.5, 100.0]
+    visit_idx = 100
+    # แท่งราคาเก่าล่าสุดที่เข้าโซน (High/Low ทับ 99.5–100) และไม่ใช่ PA
+    df.iloc[visit_idx] = [100.2, 100.4, 99.8, 100.0]  # body .2, lower .2 ไม่ > body
+    # PA Hammer อยู่ก่อนหน้า 5 แท่งจาก visit (window ต้องย้อนได้ถึง 5)
+    pa_idx = visit_idx - 5
+    df.iloc[pa_idx] = [99.9, 100.04, 99.0, 100.0]
+    res = _cond6_pa_confirmation(df, "CALL", atr=1.0, tol_atr=0.5, lookback=300)
     assert res["pass"] is True
     assert res["pa_type"] == "Hammer"
-    assert res["pa_bars_back"] == 149
-    assert res["sr_zone_low"] == 99.5 and res["sr_zone_high"] == 100.0
-    assert res["pa_zone_low"] == 99.0 and res["pa_zone_high"] == 99.9
-    # ย้อนไม่พอ → fail
-    res_short = _cond6_pa_confirmation(
-        df, "CALL", zone_lo=99.5, zone_hi=100.3, atr=1.0, tol_atr=0.5, lookback=50
-    )
+    assert res["pa_bar"] == str(idx[pa_idx])
+    assert res["pa_visit_bar"] == str(idx[visit_idx])
+    assert res["pa_bars_before_visit"] == 5
+    assert res["pa_bars_back"] == len(df) - 1 - pa_idx
+    assert res["pa_bars_back"] > 15  # ย้อนเกิน 15 แท่งได้
+    # lookback สั้นไป (ไม่เจอแท่ง visit) → fail
+    res_short = _cond6_pa_confirmation(df, "CALL", atr=1.0, tol_atr=0.5, lookback=50)
     assert res_short["pass"] is False
-    # PA อยู่คนละโซนราคา (ไกลจากโซนปัจจุบัน) → fail
-    df_far = df.copy()
-    df_far.iloc[-150] = [100.0, 100.05, 99.95, 100.0]  # ลบ PA เก่า
-    df_far.iloc[-20] = [105.0, 105.1, 103.0, 103.9]  # Hammer โซน 103–105 ไกลจาก 99.5–100.3
-    res_far = _cond6_pa_confirmation(
-        df_far, "CALL", zone_lo=99.5, zone_hi=100.3, atr=0.5, tol_atr=0.5, lookback=300
-    )
-    assert res_far["pass"] is False
+    # PA อยู่เกิน 5 แท่งก่อน visit (6 แท่ง) → fail และไม่ไปหาจุดเก่ากว่านั้น
+    df2 = df.copy()
+    df2.iloc[pa_idx] = [110.0, 110.5, 109.5, 110.0]
+    df2.iloc[visit_idx - 6] = [99.9, 100.04, 99.0, 100.0]
+    res2 = _cond6_pa_confirmation(df2, "CALL", atr=1.0, tol_atr=0.5, lookback=300)
+    assert res2["pass"] is False
+    assert res2.get("pa_visit_bar") == str(idx[visit_idx])
 
 
 def test_c12_sr_zone_logged_when_history_overlaps():
@@ -292,74 +297,44 @@ def test_sr_zone_log_db_and_api(api_client):
     assert isinstance(body, list) and body and body[0]["zone_low"] == 3685.43
 
 
-def test_pa_zone_green_red_actual_cases_change02():
-    """เคสจริง 18/12: green zone = low..open, red = low..close;
-    #3391 (09:30) close 3681.74 ต้องไม่อยู่ในโซน Hammer 07:45 (3686.97–3689.69) → fail
-    #3390 (07:25 candle) close 3687.34 อยู่ในโซนแท่งเอง (3685.43–3687.34) → pass"""
-    red_sig = pd.Series({"open": 3687.68, "high": 3688.96, "low": 3685.43, "close": 3687.34})
-    green_pa = pd.Series({"open": 3689.69, "high": 3690.80, "low": 3686.97, "close": 3690.66})
-    assert sc._sr_zone_for_bar(red_sig, "CALL") == (3685.43, 3687.34)
-    assert sc._sr_zone_for_bar(green_pa, "CALL") == (3686.97, 3689.69)
-    idx = pd.date_range("2026-12-18 00:00", periods=4, freq="5min", tz="UTC")
+def test_pa_price_visit_actual_cases_change02():
+    """เคสจริง 18/12:
+    - #3391 (09:30) ช่วง close..low 3681.74–3681.74 ไม่มีแท่งราคาเก่าแตะโซน → fail
+    - #3380/#3390 แบบใหม่: ต้องมีแท่งราคาเก่าเข้าโซน close..low และ PA ในแท่งนั้น ±5 แท่ง"""
+    idx = pd.date_range("2026-12-18 00:00", periods=30, freq="5min", tz="UTC")
     df_bad = pd.DataFrame(
-        [
-            {"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0},
-            green_pa.to_dict(),
-            {"open": 3689.0, "high": 3689.2, "low": 3688.8, "close": 3689.0},
-            {"open": 3691.77, "high": 3692.16, "low": 3681.74, "close": 3681.74},
-        ],
+        [{"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0} for _ in range(30)],
         index=idx,
     )
+    # แท่ง PA 07:45 (green) อยู่ไกลจากโซน 09:30
+    df_bad.iloc[5] = [3689.69, 3690.80, 3686.97, 3690.66]
+    df_bad.iloc[-1] = [3691.77, 3692.16, 3681.74, 3681.74]  # #3391
     res_bad = _cond6_pa_confirmation(df_bad, "CALL", atr=3.6, tol_atr=0.5, lookback=100)
     assert res_bad["pass"] is False
+
     df_ok = pd.DataFrame(
-        [
-            {"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0},
-            {"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0},
-            {"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0},
-            red_sig.to_dict(),
-        ],
+        [{"open": 3700.0, "high": 3700.5, "low": 3699.5, "close": 3700.0} for _ in range(30)],
         index=idx,
     )
+    visit_idx = 20
+    df_ok.iloc[visit_idx] = [3687.5, 3688.5, 3687.0, 3687.2]  # เข้าโซน 3685.43–3687.36 แต่ไม่ใช่ PA
+    df_ok.iloc[visit_idx - 2] = [3686.5, 3686.75, 3685.5, 3686.7]  # Hammer ใน window 5 แท่ง
+    df_ok.iloc[-1] = [3687.68, 3688.96, 3685.43, 3687.36]  # แท่ง #3390
     res_ok = _cond6_pa_confirmation(df_ok, "CALL", atr=3.6, tol_atr=0.5, lookback=100)
     assert res_ok["pass"] is True
-    assert res_ok["pa_type"] == "LowerWick_Rejection"
-    assert res_ok["pa_bars_back"] == 0
-    assert res_ok["sr_zone_low"] == 3685.43 and res_ok["sr_zone_high"] == 3687.34
+    assert res_ok["pa_type"] == "Hammer"
+    assert res_ok["pa_visit_bar"] == str(idx[visit_idx])
+    assert res_ok["pa_bars_before_visit"] == 2
+    assert res_ok["sr_zone_low"] == 3685.43 and res_ok["sr_zone_high"] == 3687.36
 
 
-def test_c6_pa_history_and_type_label():
-    idx = pd.date_range("2026-12-18 00:00", periods=5, freq="5min", tz="UTC")
-    df = pd.DataFrame(
-        {
-            "open": [100.0] * 5,
-            "high": [100.05] * 5,
-            "low": [99.95] * 5,
-            "close": [100.0] * 5,
-        },
-        index=idx,
+def test_c6_pa_type_classification():
+    import backend.setup_scorer as sc
+
+    assert sc._classify_rejection_pa(100.0, 100.04, 99.3, 99.9) == "Hammer"
+    assert sc._classify_rejection_pa(100.2, 101.3, 98.1, 99.2) == "LowerWick_Rejection"
+    assert sc._classify_rejection_pa(99.9, 101.0, 99.7, 100.0) in (
+        "Inverted_Hammer",
+        "UpperWick_Rejection",
     )
-    # แท่งล่าสุดเป็น Hammer (body เล็ก, ไส้ล่างยาว > body)
-    df.iloc[-1] = [100.0, 100.04, 99.3, 99.9]
-    res_call = _cond6_pa_confirmation(df, "CALL", lookback=10)
-    assert res_call["pass"] is True
-    assert "Hammer" in res_call["note"]
-    assert res_call["pa_type"] == "Hammer"
-    # แท่งล่างยาวไม่ผ่านทาง PUT (ไม่ใช่ upper rejection และไม่มี Doji/PA ฝั่งบน)
-    res_put = _cond6_pa_confirmation(df, "PUT", lookback=10)
-    assert res_put["pass"] is False
-    # ดูย้อนหลังไปหลายแท่ง: ไส้ล่างยาวกว่า body (LowerWick_Rejection) ในแท่งก่อนหน้า
-    df2 = df.copy()
-    df2.iloc[-1] = [100.0, 100.05, 99.95, 100.0]
-    df2.iloc[-3] = [100.2, 100.25, 99.0, 99.9]  # lower wick .9 > body .3 → โซน [99.0, 99.9]
-    res_hist = _cond6_pa_confirmation(df2, "CALL", atr=1.0, tol_atr=0.5, lookback=10)
-    assert res_hist["pass"] is True  # close 100.0 อยู่ภายใน 99.9 + 0.5 tol
-    assert res_hist["pa_type"] in ("LowerWick_Rejection", "Hammer", "Doji")
-    assert res_hist["pa_bar"] == str(idx[-3])
-    # ไม่มี PA เลย (body ใหญ่ ไส้สั้น) → fail
-    df3 = pd.DataFrame(
-        {"open": [100.1] * 5, "high": [100.2] * 5, "low": [99.9] * 5, "close": [100.0] * 5},
-        index=idx,
-    )
-    res_none = _cond6_pa_confirmation(df3, "CALL", lookback=10)
-    assert res_none["pass"] is False
+    assert sc._classify_rejection_pa(100.0, 100.05, 99.95, 100.0) is None
