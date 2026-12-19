@@ -73,3 +73,14 @@
   `python -m backend.sr_zone_backfill --symbols frxXAUUSD --limit 30`
   → เพิ่ม `conditions_log_json["_pa_zone"]` (ไม่แก้ c6 เดิม/คะแนน) + insert `sr_zones` ถ้า pass
   markers endpoint จะ fallback ใช้ `_pa_zone` แสดงตัวอย่างบนกราฟได้
+
+
+## 8) รอบ 2 (แก้ zone สีเขียว/แดง + ราคาปิดต้องอยู่ในโซน PA) — 2026-12-18
+- `_sr_zone_for_bar`:
+  - CALL: แท่งเขียว `[low, open]` · แท่งแดง `[low, close]` (= ไส้ล่าง/body bottom)
+  - PUT : แท่งเขียว `[close, high]` · แท่งแดง `[open, high]` (= ไส้บน/body top)
+- `c6_pa` v4: **ราคาปิดของแท่งสัญญาณต้องอยู่ในโซนไส้ของ PA เก่า ±tol (pa_zone_tol_atr×ATR)**
+  - เดิมใช้ overlap โซนแท่งสัญญาณขนาดใหญ่ ทำให้ #3391 (09:30) ผ่าน PA 07:45 ทั้งที่ close 3681.74 อยู่นอกโซน 3686.97–3689.69 → แก้เป็น fail แล้ว
+  - #3390 (07:25–07:30 CALL): PA = LowerWick_Rejection แท่งเดียวกัน, close 3687.34 อยู่ในโซน `[3685.43, 3687.34]` → pass
+- `sr_zone_backfill`: ลบ `sr_zones` เดิมของ `signal_id` ก่อนคำนวณใหม่ทุกครั้ง → เคลียร์ผลเก่าที่ผิด; ต้องรัน `--limit 200` หลัง deploy รอบนี้
+- tests: เพิ่ม `test_pa_zone_green_red_actual_cases_change02`

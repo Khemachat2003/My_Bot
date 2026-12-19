@@ -390,17 +390,24 @@ def _breakout_fast_call_rule(o: float, h: float, lo: float, c: float, e200: floa
 
 
 def _sr_zone_for_bar(row: pd.Series, direction: str) -> tuple[float, float]:
-    """โซน S/R จากแท่ง (กติกาเจ้าของ 2026-12-18):
-    CALL (buy): เส้นราคาต่ำสุด (low) + เส้นราคาเปิด (open)
-    PUT (sell): เส้นราคาเปิด (open) + เส้นราคาสูงสุด (high)
+    """โซน PA rejection จากแท่ง (กติกาเจ้าของ 2026-12-18 รอบ 2):
+    - CALL (buy) ใช้โซนไส้ล่าง (LOW .. body bottom):
+        แท่งเขียว (close ≥ open) → LOW .. OPEN
+        แท่งแดง  (close <  open) → LOW .. CLOSE
+    - PUT (sell) ใช้โซนไส้บน (body top .. HIGH):
+        แท่งเขียว → CLOSE .. HIGH
+        แท่งแดง  → OPEN .. HIGH
     คืน (zone_low, zone_high) เรียงจากน้อย→มาก
     """
     o = float(row["open"])
+    c = float(row["close"])
     if str(direction).upper() == "PUT":
         h = float(row["high"])
-        return (min(o, h), max(o, h))
+        body_top = max(o, c)
+        return (min(body_top, h), max(body_top, h))
     lo = float(row["low"])
-    return (min(lo, o), max(lo, o))
+    body_bottom = min(o, c)
+    return (min(lo, body_bottom), max(lo, body_bottom))
 
 
 def _classify_rejection_pa(o: float, h: float, lo: float, c: float) -> str | None:
@@ -438,9 +445,9 @@ def _check_pa_confirmation_history(
     """
     if df is None or df.empty:
         return {"pass": False, "note": "ไม่มีข้อมูลให้ตรวจ PA"}
-    if zone_lo is None or zone_hi is None:
-        zone_lo, zone_hi = _sr_zone_for_bar(df.iloc[-1], direction)
-    zone_lo, zone_hi = float(min(zone_lo, zone_hi)), float(max(zone_lo, zone_hi))
+    last_row = df.iloc[-1]
+    last_close = float(last_row["close"])
+    sig_zone_lo, sig_zone_hi = _sr_zone_for_bar(last_row, direction)
     tol = abs(float(atr or 0.0)) * float(tol_atr or 0.0)
     n = max(1, int(lookback or 1000))
     allowed = {
@@ -461,7 +468,8 @@ def _check_pa_confirmation_history(
         if pa_type not in allowed:
             continue
         cand_lo, cand_hi = _sr_zone_for_bar(row, direction)
-        if cand_lo <= zone_hi + tol and cand_hi >= zone_lo - tol:
+        # กติกา 2026-12-18 รอบ 2: ราคาปิดของแท่งสัญญาณต้องอยู่ในโซน PA เก่า (±tol)
+        if cand_lo - tol <= last_close <= cand_hi + tol:
             body = abs(c - o)
             lower = min(o, c) - lo
             upper = h - max(o, c)
@@ -474,22 +482,26 @@ def _check_pa_confirmation_history(
                 "pa_lookback_scanned": scanned,
                 "pa_zone_low": round(cand_lo, 6),
                 "pa_zone_high": round(cand_hi, 6),
-                "sr_zone_low": round(zone_lo, 6),
-                "sr_zone_high": round(zone_hi, 6),
+                "sr_zone_low": round(sig_zone_lo, 6),
+                "sr_zone_high": round(sig_zone_hi, 6),
+                "signal_close": round(last_close, 6),
                 "note": (
                     f"PA {pa_type} ที่แท่ง {ts} (ย้อนหลัง {bars_back} แท่ง / สแกน {scanned}) · "
-                    f"body={body:.5f} wick={wick_val:.5f} · โซนเก่า {cand_lo:.2f}–{cand_hi:.2f} "
-                    f"ทับโซนสัญญาณ {zone_lo:.2f}–{zone_hi:.2f} (±{tol:.2f})"
+                    f"body={body:.5f} wick={wick_val:.5f} · ราคาปิด {last_close:.2f} "
+                    f"อยู่ในโซน PA เก่า {cand_lo:.2f}–{cand_hi:.2f} (±{tol:.2f}) · "
+                    f"โซนสัญญาณ {sig_zone_lo:.2f}–{sig_zone_hi:.2f}"
                 ),
             }
     return {
         "pass": False,
         "pa_lookback_scanned": scanned,
-        "sr_zone_low": round(zone_lo, 6),
-        "sr_zone_high": round(zone_hi, 6),
+        "sr_zone_low": round(sig_zone_lo, 6),
+        "sr_zone_high": round(sig_zone_hi, 6),
+        "signal_close": round(last_close, 6),
         "note": (
-            f"ไม่พบ PA ตรงทิศ {direction or '-'} ในโซน {zone_lo:.2f}–{zone_hi:.2f} "
-            f"(±{tol:.2f}) ย้อนหลัง {scanned} แท่ง (สูงสุด {n} แท่ง)"
+            f"ไม่พบ PA ตรงทิศ {direction or '-'} ใน {scanned} แท่ง (สูงสุด {n}) "
+            f"ที่มีโซนไส้ครอบราคาปิดสัญญาณ {last_close:.2f} (±{tol:.2f}) · "
+            f"โซนสัญญาณ {sig_zone_lo:.2f}–{sig_zone_hi:.2f}"
         ),
     }
 
@@ -506,13 +518,11 @@ def _cond6_pa_confirmation(
     atr: float | None = None,
     tol_atr: float = 0.5,
 ) -> dict:
-    """PA confirmation — เวอร์ชัน 2026-12-18: ตรวจ PA ย้อนหลังตามโซนราคา
-    (ย้อนไกลสุด lookback แท่ง; ไม่บังคับ zone/RSI divergence เดิม) และระบุชนิด PA"""
+    """PA confirmation — เวอร์ชัน 2026-12-18 รอบ 2: ตรวจ PA ย้อนหลังตามโซนไส้
+    (ราคาปิดสัญญาณต้องอยู่ในโซนไส้ของ PA เก่า ±tol; ย้อนไกลสุด lookback แท่ง)"""
     return _check_pa_confirmation_history(
         df,
         direction,
-        zone_lo=zone_lo,
-        zone_hi=zone_hi,
         atr=atr,
         tol_atr=tol_atr,
         lookback=lookback,
@@ -1074,12 +1084,9 @@ def score_setup(
     )
     cond["c5_adx"] = _cond5_adx(adx_val)
     _frac_zones_all = [(p, "H") for _, p in piv_h5] + [(p, "L") for _, p in piv_l5]
-    _zone_lo, _zone_hi = _sr_zone_for_bar(bar_last, direction)
     cond["c6_pa"] = _cond6_pa_confirmation(
         df,
         direction,
-        zone_lo=_zone_lo,
-        zone_hi=_zone_hi,
         atr=atr_val,
         tol_atr=float(cfg.get("pa_zone_tol_atr", 0.5)),
         lookback=int(cfg.get("pa_history_max_bars", 1000) or 1000),

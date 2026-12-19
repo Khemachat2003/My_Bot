@@ -88,25 +88,24 @@ def backfill(
                             (json.dumps(log, ensure_ascii=False, default=str), int(r["id"])),
                         )
                         conn.commit()
+                    if not dry_run:
+                        conn.execute("DELETE FROM sr_zones WHERE signal_id = ?", (int(r["id"]),))
+                        conn.commit()
                     if not dry_run and res.get("pass") and res.get("sr_zone_low") is not None:
-                        exists = conn.execute(
-                            "SELECT id FROM sr_zones WHERE signal_id=?", (int(r["id"]),)
-                        ).fetchone()
-                        if not exists:
-                            sr_db.insert_sr_zone(
-                                signal_id=int(r["id"]),
-                                symbol=sym,
-                                timeframe="M5",
-                                direction=direction,
-                                signal_time=r["signal_time"],
-                                zone_low=float(res["sr_zone_low"]),
-                                zone_high=float(res["sr_zone_high"]),
-                                pa_type=res.get("pa_type"),
-                                pa_bar_time=res.get("pa_bar"),
-                                pa_zone_low=res.get("pa_zone_low"),
-                                pa_zone_high=res.get("pa_zone_high"),
-                                pa_bars_back=res.get("pa_bars_back"),
-                            )
+                        sr_db.insert_sr_zone(
+                            signal_id=int(r["id"]),
+                            symbol=sym,
+                            timeframe="M5",
+                            direction=direction,
+                            signal_time=r["signal_time"],
+                            zone_low=float(res["sr_zone_low"]),
+                            zone_high=float(res["sr_zone_high"]),
+                            pa_type=res.get("pa_type"),
+                            pa_bar_time=res.get("pa_bar"),
+                            pa_zone_low=res.get("pa_zone_low"),
+                            pa_zone_high=res.get("pa_zone_high"),
+                            pa_bars_back=res.get("pa_bars_back"),
+                        )
                     out.append(
                         {
                             "id": int(r["id"]),
