@@ -37,7 +37,12 @@ function _markerHtml(marker) {
     const pz = (m.pa_zone_low != null && m.pa_zone_high != null)
       ? ` · โซน PA ${Number(m.pa_zone_low).toFixed(2)}–${Number(m.pa_zone_high).toFixed(2)}`
       : '';
-    return `<b style="color:#F59E0B">PA ${m.pa_type || ''}</b> · ${m.symbol ? String(m.symbol).replace(/^frx/, '') : ''}${m.timeframe ? ' · ' + m.timeframe : ''} · แท่ง <b>${_fmtTime(marker.time)}</b>${z}${pz}`;
+    const kind = String(m.pa_kind || '').toUpperCase();
+    const kindTxt = kind === 'A' ? 'A (Near ≤15 แท่ง)' : kind === 'B' ? 'B (ย้อนหลัง ≥16 แท่ง)' : '';
+    const proof = kind === 'B' && m.pa_proof_close != null
+      ? ` · พิสูจน์ 30m: ปิด ${Number(m.pa_proof_close).toFixed(5)} ${m.direction === 'PUT' ? '<' : '>'} open ${Number(m.pa_proof_ref_open).toFixed(5)}`
+      : '';
+    return `<b style="color:#F59E0B">PA${kindTxt ? ' ประเภท ' + kindTxt : ''} ${m.pa_type || ''}</b> · ${m.symbol ? String(m.symbol).replace(/^frx/, '') : ''}${m.timeframe ? ' · ' + m.timeframe : ''} · แท่ง <b>${_fmtTime(marker.time)}</b>${z}${pz}${proof}`;
   }
   const dirCls = m.direction === 'CALL' ? 'var(--bull)' : 'var(--bear)';
   const source = m.type === 'ML' ? 'ML' : 'Rule-Based';
@@ -45,9 +50,14 @@ function _markerHtml(marker) {
   const tf = m.timeframe ? ` · ${m.timeframe}` : '';
   const touch = m.type !== 'ML' && m.touch_case ? ` · ${m.touch_case}` : '';
   const score = m.type !== 'ML' && m.score != null ? ` · <b>${m.score}/${m.total ?? 11}</b>` : '';
-  const pa = m.type !== 'ML' && m.pa_passed && m.pa_type ? ` · PA <b>${m.pa_type}</b>` : '';
+  const pattern = m.entry_pattern ? ` · <b>${String(m.entry_pattern).replace(/_/g, ' ')}</b>` : '';
+  const pa = m.type !== 'ML'
+    ? (Array.isArray(m.pa_items) && m.pa_items.length
+        ? ` · PA ${m.pa_items.map(p => `${p.pa_kind || ''} ${p.pa_type || ''}`.trim()).filter(Boolean).join(' + ')}`
+        : (m.pa_passed && m.pa_type ? ` · PA <b>${m.pa_type}</b>` : ''))
+    : '';
   const extra = m.type === 'ML' && m.confidence != null ? ` · Conf <b>${(m.confidence * 100).toFixed(1)}%</b>` : '';
-  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source}${symbol}${tf}${touch}${pa}${score} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · แท่ง <b>${_fmtTime(marker.time)}</b>${extra}`;
+  return `<b style="color:${dirCls}">${m.direction || '–'}</b> · ${source}${symbol}${tf}${touch}${pattern}${pa}${score} · Entry <b>${Number(m.price || 0).toFixed(2)}</b> · แท่ง <b>${_fmtTime(marker.time)}</b>${extra}`;
 }
 
 function _showNearestMarker(param) {

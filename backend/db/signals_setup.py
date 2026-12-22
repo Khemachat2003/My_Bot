@@ -34,6 +34,7 @@ def insert_setup_signal(
     importance: int | None = None,
     conditions_passed: int | None = None,
     conditions_log_json: str | None = None,
+    entry_pattern: str | None = None,
 ) -> int:
     conn = get_conn()
     cur = conn.execute(
@@ -42,9 +43,9 @@ def insert_setup_signal(
             score, total, tier, horizon_min, target_time, result, symbol,
             ema200_price, dist200_pct, near_ema200, crossed_ema100,
             gold_slope_1h, dxy_slope_24, dxy_rsi, gate_agree,
-            importance, conditions_passed, conditions_log_json)
+            importance, conditions_passed, conditions_log_json, entry_pattern)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?,
-                   ?, ?, ?, ?, ?, ?, ?)""",
+                   ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             signal_time,
             timeframe,
@@ -68,6 +69,7 @@ def insert_setup_signal(
             importance,
             conditions_passed,
             conditions_log_json,
+            entry_pattern,
         ),
     )
     conn.commit()

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query
 
 from backend import db, setup_db
 from backend.api import require_auth
+from backend.setup_scorer import derive_entry_pattern
 
 router = APIRouter()
 
@@ -44,6 +45,39 @@ def get_sr_zones(
 ):
     """S/R zone log ที่บันทึกจากแท่งสัญญาณที่ PA ผ่าน (2026-12-18)"""
     return db.fetch_recent_sr_zones(symbol=symbol, timeframe=timeframe, limit=limit)
+
+
+def _extract_marker_pa_items(c6: dict, pz: dict) -> tuple[list[dict], dict]:
+    """ดึง PA A/B แยกกันสำหรับ marker — รองรับ log ใหม่ (pa_a/pa_b) และ flat เดิม"""
+    for src in (c6, pz):
+        if isinstance(src, dict) and ("pa_a" in src or "pa_b" in src):
+            items: list[dict] = []
+            for key, kind in (("pa_a", "A"), ("pa_b", "B")):
+                it = src.get(key)
+                if not isinstance(it, dict) or not it.get("pass"):
+                    continue
+                items.append(
+                    {
+                        "pa_kind": it.get("pa_kind") or kind,
+                        "pa_type": it.get("pa_type"),
+                        "pa_bar": it.get("pa_bar"),
+                        "pa_bars_back": it.get("pa_bars_back"),
+                        "pa_zone_low": it.get("pa_zone_low"),
+                        "pa_zone_high": it.get("pa_zone_high"),
+                        "sr_zone_low": it.get("sr_zone_low", src.get("sr_zone_low")),
+                        "sr_zone_high": it.get("sr_zone_high", src.get("sr_zone_high")),
+                        "pa_proof_bar": it.get("pa_proof_bar"),
+                        "pa_proof_close": it.get("pa_proof_close"),
+                        "pa_proof_ref_open": it.get("pa_proof_ref_open"),
+                        "pa_proof_pass": it.get("pa_proof_pass"),
+                        "pa_relation": it.get("pa_relation"),
+                    }
+                )
+            return items, src
+    for src in (pz, c6):
+        if isinstance(src, dict) and src.get("pass") and src.get("pa_bar"):
+            return [dict(src, pa_kind=src.get("pa_kind") or "PA")], src
+    return [], {}
 
 
 @router.get("/api/signals/markers")
@@ -83,9 +117,10 @@ def get_signal_markers(
         except Exception:
             _log_rb = {}
         _c6 = _log_rb.get("c6_pa") or {}
+        _pz = _log_rb.get("_pa_zone") or {}
         _c12 = _log_rb.get("c12_sr_zone") or {}
-        # live ใหม่: c6_pa มี pa_bar ครบ; ข้อมูลเก่าที่ backfill: ใช้ _pa_zone
-        _pa = _c6 if _c6.get("pa_bar") else (_log_rb.get("_pa_zone") or _c6)
+        _pa_items, _pa_src = _extract_marker_pa_items(_c6, _pz)
+        _pa = _pa_items[0] if _pa_items else {}
         m = {
             "type": "SETUP",
             "ts": r.get("signal_time"),
@@ -111,15 +146,23 @@ def get_signal_markers(
         m["timeframe"] = r.get("timeframe")
         m["score"] = r.get("score")
         m["total"] = r.get("total")
+        m["entry_pattern"] = r.get("entry_pattern") or derive_entry_pattern(
+            _log_rb, r.get("importance")
+        )
         # additive (2026-12-18): PA / S-R zone สำหรับวาดกราฟ + ตรวจย้อนหลัง
-        m["pa_passed"] = bool(_pa.get("pass"))
+        # additive (2026-12-21): pa_items แยก PA A/B ประเภทละ 1 ตัว; fields เดิมคงไว้ (ตัวแรก)
+        m["pa_passed"] = bool(_pa_items)
+        m["pa_kind"] = _pa.get("pa_kind")
         m["pa_type"] = _pa.get("pa_type")
         m["pa_bar"] = _pa.get("pa_bar")
-        m["sr_zone_low"] = _pa.get("sr_zone_low")
-        m["sr_zone_high"] = _pa.get("sr_zone_high")
+        m["sr_zone_low"] = _pa.get("sr_zone_low", _pa_src.get("sr_zone_low"))
+        m["sr_zone_high"] = _pa.get("sr_zone_high", _pa_src.get("sr_zone_high"))
         m["pa_zone_low"] = _pa.get("pa_zone_low")
         m["pa_zone_high"] = _pa.get("pa_zone_high")
         m["pa_bars_back"] = _pa.get("pa_bars_back")
+        m["pa_items"] = _pa_items
+        m["pa_has_a"] = any(i.get("pa_kind") == "A" for i in _pa_items)
+        m["pa_has_b"] = any(i.get("pa_kind") == "B" for i in _pa_items)
         m["sr_zone_logged"] = bool(_c12.get("pass"))
         markers.append(m)
     for r in ml_rows:

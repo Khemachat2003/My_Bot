@@ -48,7 +48,7 @@ from backend.market_hours import (
     market_open_now,
     symbol_label,
 )
-from backend.setup_scorer import score_setup
+from backend.setup_scorer import pa_passed_items, score_setup
 from backend.telegram import send_telegram
 
 SYMBOL = DEFAULT_SYMBOL
@@ -760,6 +760,7 @@ class SetupFeedEngine:
                             ensure_ascii=False,
                             default=str,
                         ),
+                        entry_pattern=result.entry_pattern,
                     )
                     if watch_meta is not None:
                         try:
@@ -768,23 +769,32 @@ class SetupFeedEngine:
                             bw.set_watch_signal(watch_meta["watch_id"], new_sig_id)
                         except Exception:
                             pass
-                    # S/R zone log: เฉพาะ сигналที่ PA (c6) ผ่าน
+                    # S/R zone log: เฉพาะ PA ที่ผ่าน — แยกแถวต่อประเภท A/B (ประเภทละ 1 ตัว)
                     try:
                         c6 = (result.conditions_log or {}).get("c6_pa") or {}
-                        if c6.get("pass") and c6.get("sr_zone_low") is not None:
+                        for item in pa_passed_items(c6):
+                            zlo = item.get("sr_zone_low", c6.get("sr_zone_low"))
+                            zhi = item.get("sr_zone_high", c6.get("sr_zone_high"))
+                            if zlo is None or zhi is None:
+                                continue
                             db.insert_sr_zone(
                                 signal_id=new_sig_id,
                                 symbol=self.symbol,
                                 timeframe=tf_label,
                                 direction=result.direction,
                                 signal_time=now.isoformat(),
-                                zone_low=float(c6["sr_zone_low"]),
-                                zone_high=float(c6["sr_zone_high"]),
-                                pa_type=c6.get("pa_type"),
-                                pa_bar_time=c6.get("pa_bar"),
-                                pa_zone_low=c6.get("pa_zone_low"),
-                                pa_zone_high=c6.get("pa_zone_high"),
-                                pa_bars_back=c6.get("pa_bars_back"),
+                                zone_low=float(zlo),
+                                zone_high=float(zhi),
+                                pa_type=item.get("pa_type"),
+                                pa_bar_time=item.get("pa_bar"),
+                                pa_zone_low=item.get("pa_zone_low"),
+                                pa_zone_high=item.get("pa_zone_high"),
+                                pa_bars_back=item.get("pa_bars_back"),
+                                pa_kind=item.get("pa_kind"),
+                                pa_proof_bar_time=item.get("pa_proof_bar"),
+                                pa_proof_close=item.get("pa_proof_close"),
+                                pa_proof_ref_open=item.get("pa_proof_ref_open"),
+                                pa_relation=item.get("pa_relation"),
                             )
                     except Exception:
                         print(f"[SetupFeed:{self.symbol}] sr_zone log error:")

@@ -20,14 +20,21 @@ def insert_sr_zone(
     pa_zone_low: float | None = None,
     pa_zone_high: float | None = None,
     pa_bars_back: int | None = None,
+    pa_kind: str | None = None,
+    pa_proof_bar_time: str | None = None,
+    pa_proof_close: float | None = None,
+    pa_proof_ref_open: float | None = None,
+    pa_relation: str | None = None,
 ) -> int:
     conn = get_conn()
     try:
         cur = conn.execute(
             "INSERT INTO sr_zones "
             "(signal_id, symbol, timeframe, direction, signal_time, zone_low, zone_high, "
-            " pa_type, pa_bar_time, pa_zone_low, pa_zone_high, pa_bars_back, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " pa_type, pa_bar_time, pa_zone_low, pa_zone_high, pa_bars_back, "
+            " pa_kind, pa_proof_bar_time, pa_proof_close, pa_proof_ref_open, pa_relation, "
+            " created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 signal_id,
                 symbol,
@@ -41,6 +48,11 @@ def insert_sr_zone(
                 pa_zone_low,
                 pa_zone_high,
                 pa_bars_back,
+                pa_kind,
+                pa_proof_bar_time,
+                pa_proof_close,
+                pa_proof_ref_open,
+                pa_relation,
                 datetime.now(timezone.utc).isoformat(),
             ),
         )

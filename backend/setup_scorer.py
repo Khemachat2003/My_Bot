@@ -79,6 +79,7 @@ class SetupResult:
     conditions_total: int = 10
     conditions_log: dict = field(default_factory=dict)  # Full log of all 10 conditions
     touch_case: str = ""  # TICK_TOUCH / WICK_TOUCH / CLOSE_TOUCH / ""
+    entry_pattern: str = ""  # ชื่อรูปแบบการเข้า เช่น FAST_CALL_2A_OPEN_GT_2X_CLOSE / WICK_BOUNCE
 
 
 # ── Indicators ────────────────────────────────────────────────────────────────
@@ -426,6 +427,41 @@ def _classify_rejection_pa(o: float, h: float, lo: float, c: float) -> str | Non
     return pa_type if pa_type != "Doji" else None
 
 
+def _pa_zone_overlaps(row: pd.Series, zone_lo: float, zone_hi: float) -> bool:
+    """นิยามเจ้าของ: แท่งอยู่ในโซนเดียวกับแท่งสัญญาณ = ช่วง high–low ทับซ้อนกับโซน"""
+    return float(row["low"]) <= zone_hi and float(row["high"]) >= zone_lo
+
+
+def _pa_wick_ok(row: pd.Series, direction: str) -> bool:
+    """PA ฝั่ง SELL ต้องไส้บน > body / ฝั่ง BUY ต้องไส้ล่าง > body"""
+    o = float(row["open"])
+    h = float(row["high"])
+    lo = float(row["low"])
+    c = float(row["close"])
+    body = abs(c - o)
+    if str(direction or "").upper() == "PUT":
+        return (h - max(o, c)) > body
+    return (min(o, c) - lo) > body
+
+
+def _pa_type_for_side(row: pd.Series, direction: str) -> str:
+    """ชนิด PA สำหรับแสดงผล — ใช้ classifier เดิมก่อน ถ้าไม่เข้าให้ fallback ตามฝั่ง"""
+    pa_t = _classify_rejection_pa(
+        float(row["open"]),
+        float(row["high"]),
+        float(row["low"]),
+        float(row["close"]),
+    )
+    allowed = (
+        {"Inverted_Hammer", "UpperWick_Rejection"}
+        if str(direction or "").upper() == "PUT"
+        else {"Hammer", "LowerWick_Rejection"}
+    )
+    if pa_t in allowed:
+        return pa_t
+    return "UpperWick_Rejection" if str(direction or "").upper() == "PUT" else "LowerWick_Rejection"
+
+
 def _check_pa_confirmation_history(
     df: pd.DataFrame,
     direction: str,
@@ -433,133 +469,305 @@ def _check_pa_confirmation_history(
     zone_hi: float | None = None,
     atr: float | None = None,
     tol_atr: float = 0.5,
-    lookback: int = 1000,
+    lookback: int | None = None,
 ) -> dict:
-    """c6_pa (v3 2026-12-18 ตามเจ้าของ): ย้อนดูอดีตได้ไกลสูงสุด `lookback` แท่ง
-    ไม่จำกัดแค่ 10-15 แท่ง — หาแท่ง PA ไส้ปฏิเสธราคา (ไส้ > body) ที่ "ราคาอยู่ใกล้โซนเดียวกัน"
-    กับโซนของแท่งสัญญาณ (CALL: low..open / PUT: open..high) ภายใน tol = tol_atr × ATR
+    """c6_pa — กติกาเจ้าของ 2026-12-21 (PA 2 ประเภท, ประเภทละ 1 ตัวแรกที่สุดเท่านั้น)
 
-    CALL: Hammer, LowerWick_Rejection
-    PUT : Inverted_Hammer, UpperWick_Rejection
-    คืน pa_type, pa_bar, pa_bars_back, pa_zone_low/high, sr_zone_low/high
+    SELL (PUT) โซน = ไส้บน (green: close..high / red: open..high)
+    BUY (CALL) โซน = ไส้ล่าง (green: low..open / red: low..close)
+    PA shape: SELL ไส้บน > body · BUY ไส้ล่าง > body
+
+    ประเภท A (Near PA): สแกนย้อนจากแท่งติดกับ signal ถึงแท่งที่ 15 ก่อน signal
+      เจอแท่งแรกที่ high-low ทับโซน + เป็น PA → เก็บทันที 1 ตัว แล้วหยุด
+    ประเภท B (Historical PA): เริ่มที่แท่งที่ 16 ก่อน signal ย้อนไปจนหมดข้อมูล
+      หาแท่งแรกที่ high-low ทับโซนก่อน → ตรวจเฉพาะแท่งนั้น + แท่งก่อนหน้าได้อีก ≤3 แท่ง
+      (ต้องอยู่ในโซน) ผ่านต้องมี PA shape และพิสูจน์ 30 นาที (close แท่งที่ +6
+      CALL: close > open(PA) / PUT: close < open(PA)) → เจอตัวแรกที่ผ่านเก็บทันที 1 ตัว
     """
+    direction_u = str(direction or "").upper()
+    if direction_u not in ("CALL", "PUT"):
+        return {
+            "pass": False,
+            "has_a": False,
+            "has_b": False,
+            "pa_a": {"pass": False, "found": False, "pa_kind": "A", "note": "ทิศทางไม่รองรับ"},
+            "pa_b": {"pass": False, "found": False, "pa_kind": "B", "note": "ทิศทางไม่รองรับ"},
+            "note": "ไม่มีข้อมูลให้ตรวจ PA (ทิศทางไม่รองรับ)",
+        }
     if df is None or df.empty or len(df) < 2:
-        return {"pass": False, "note": "ไม่มีข้อมูลให้ตรวจ PA"}
+        return {
+            "pass": False,
+            "has_a": False,
+            "has_b": False,
+            "pa_a": {"pass": False, "found": False, "pa_kind": "A", "note": "PA A: ไม่มีข้อมูล"},
+            "pa_b": {"pass": False, "found": False, "pa_kind": "B", "note": "PA B: ไม่มีข้อมูล"},
+            "note": "ไม่มีข้อมูลให้ตรวจ PA",
+        }
+
     last_idx = len(df) - 1
     last_row = df.iloc[-1]
     last_close = float(last_row["close"])
-    direction_u = str(direction or "").upper()
-    # ช่วงราคาที่ใช้ค้นหา "ราคาเก่าย้อนหลัง": CALL = close..low · PUT = close..high
-    if direction_u == "PUT":
-        search_lo = min(last_close, float(last_row["high"]))
-        search_hi = max(last_close, float(last_row["high"]))
-    else:
-        search_lo = min(float(last_row["low"]), last_close)
-        search_hi = max(float(last_row["low"]), last_close)
-    sig_zone_lo, sig_zone_hi = _sr_zone_for_bar(last_row, direction)
-    tol = abs(float(atr or 0.0)) * float(tol_atr or 0.0)
-    n = max(1, int(lookback or 1000))
-    allowed = {
-        "CALL": {"Hammer", "LowerWick_Rejection"},
-        "PUT": {"Inverted_Hammer", "UpperWick_Rejection"},
-    }.get(direction_u, set())
-    # 1) ย้อนหาวัน/แท่งล่าสุดก่อนหน้าที่ยังมีราคาอยู่ในช่วง close..low (หรือ close..high)
-    min_idx = max(0, last_idx - n)
-    visit_idx = None
-    scanned = 0
-    for i in range(last_idx - 1, min_idx - 1, -1):
-        scanned += 1
-        row_i = df.iloc[i]
-        if float(row_i["low"]) <= search_hi + tol and float(row_i["high"]) >= search_lo - tol:
-            visit_idx = i
-            break
-    if visit_idx is None:
-        return {
-            "pass": False,
-            "pa_lookback_scanned": scanned,
-            "sr_zone_low": round(sig_zone_lo, 6),
-            "sr_zone_high": round(sig_zone_hi, 6),
-            "search_zone_low": round(search_lo, 6),
-            "search_zone_high": round(search_hi, 6),
-            "signal_close": round(last_close, 6),
-            "note": (
-                f"ไม่พบราคาเก่าย้อนหลังในช่วง {search_lo:.2f}–{search_hi:.2f} "
-                f"ใน {scanned} แท่ง (สูงสุด {n}) → ไม่ถือเป็น PA"
-            ),
-        }
-    # 2) ตรวจ PA ที่แท่ง visit แรกสุด; ถ้าไม่ใช่ ให้ย้อนได้อีกไม่เกิน 5 แท่ง (รวม 6 แท่ง = 30 นาที M5)
-    window_start = max(0, visit_idx - 5)
-    pa_idx = None
-    pa_type_found = None
-    for k in range(visit_idx, window_start - 1, -1):
-        rk = df.iloc[k]
-        o, h, lo, c = (
-            float(rk["open"]),
-            float(rk["high"]),
-            float(rk["low"]),
-            float(rk["close"]),
-        )
-        pa_t = _classify_rejection_pa(o, h, lo, c)
-        if pa_t in allowed:
-            pa_idx = k
-            pa_type_found = pa_t
-            break
-    visit_ts = str(df.index[visit_idx])
-    if pa_idx is None or pa_type_found is None:
-        return {
-            "pass": False,
-            "pa_lookback_scanned": scanned,
-            "pa_visit_bar": visit_ts,
-            "pa_visit_bars_back": last_idx - visit_idx,
-            "pa_window_bars_scanned": visit_idx - window_start + 1,
-            "sr_zone_low": round(sig_zone_lo, 6),
-            "sr_zone_high": round(sig_zone_hi, 6),
-            "search_zone_low": round(search_lo, 6),
-            "search_zone_high": round(search_hi, 6),
-            "signal_close": round(last_close, 6),
-            "note": (
-                f"ราคาเก่าล่าสุดที่ช่วง {search_lo:.2f}–{search_hi:.2f} คือแท่ง {visit_ts} "
-                f"(ย้อน {last_idx - visit_idx} แท่ง) แต่ไม่พบ PA ในแท่งนั้นและ 5 แท่งก่อนหน้า "
-                f"({visit_idx - window_start + 1} แท่ง = ≤30 นาที M5) → ไม่ถือเป็น PA"
-            ),
-        }
-    pa_row = df.iloc[pa_idx]
-    pa_lo, pa_hi = _sr_zone_for_bar(pa_row, direction)
-    o, h, lo, c = (
-        float(pa_row["open"]),
-        float(pa_row["high"]),
-        float(pa_row["low"]),
-        float(pa_row["close"]),
-    )
-    body = abs(c - o)
-    lower = min(o, c) - lo
-    upper = h - max(o, c)
-    wick_val = lower if pa_type_found in ("Hammer", "LowerWick_Rejection") else upper
-    pa_ts = str(df.index[pa_idx])
-    return {
-        "pass": True,
-        "pa_type": pa_type_found,
-        "pa_bar": pa_ts,
-        "pa_bars_back": last_idx - pa_idx,
-        "pa_bars_before_visit": visit_idx - pa_idx,
-        "pa_visit_bar": visit_ts,
-        "pa_visit_bars_back": last_idx - visit_idx,
-        "pa_window_bars_scanned": visit_idx - pa_idx + 1,
-        "pa_lookback_scanned": scanned,
-        "pa_zone_low": round(pa_lo, 6),
-        "pa_zone_high": round(pa_hi, 6),
-        "sr_zone_low": round(sig_zone_lo, 6),
-        "sr_zone_high": round(sig_zone_hi, 6),
-        "search_zone_low": round(search_lo, 6),
-        "search_zone_high": round(search_hi, 6),
-        "signal_close": round(last_close, 6),
-        "note": (
-            f"ราคาเก่าล่าสุดในช่วง {search_lo:.2f}–{search_hi:.2f} = แท่ง {visit_ts} "
-            f"(ย้อน {last_idx - visit_idx} แท่ง) · พบ PA {pa_type_found} ที่แท่ง {pa_ts} "
-            f"(ย้อน {last_idx - pa_idx} แท่ง / ก่อนแท่งราคาเก่า {visit_idx - pa_idx} แท่ง) · "
-            f"body={body:.5f} wick={wick_val:.5f} · โซน PA {pa_lo:.2f}–{pa_hi:.2f}"
-        ),
+    sig_lo, sig_hi = _sr_zone_for_bar(last_row, direction_u)
+    base_zone = {
+        "sr_zone_low": round(sig_lo, 6),
+        "sr_zone_high": round(sig_hi, 6),
     }
+
+    def _make_pa_record(kind: str, idx: int) -> dict:
+        row = df.iloc[idx]
+        o = float(row["open"])
+        h = float(row["high"])
+        lo = float(row["low"])
+        c = float(row["close"])
+        body = abs(c - o)
+        lower = min(o, c) - lo
+        upper = h - max(o, c)
+        pa_lo, pa_hi = _sr_zone_for_bar(row, direction_u)
+        rec = {
+            "pass": True,
+            "found": True,
+            "pa_kind": kind,
+            "pa_type": _pa_type_for_side(row, direction_u),
+            "pa_bar": str(df.index[idx]),
+            "pa_bars_back": int(last_idx - idx),
+            "pa_open": round(o, 6),
+            "pa_high": round(h, 6),
+            "pa_low": round(lo, 6),
+            "pa_close": round(c, 6),
+            "pa_body": round(body, 6),
+            "pa_wick": round(upper if direction_u == "PUT" else lower, 6),
+            "pa_zone_low": round(pa_lo, 6),
+            "pa_zone_high": round(pa_hi, 6),
+            **base_zone,
+        }
+        if kind == "B":
+            proof_idx = idx + 6
+            proof_close = float(df.iloc[proof_idx]["close"]) if proof_idx <= last_idx else None
+            if direction_u == "PUT":
+                proof_pass = proof_close is not None and proof_close < o
+                proof_rule = "close < PA open"
+            else:
+                proof_pass = proof_close is not None and proof_close > o
+                proof_rule = "close > PA open"
+            rec.update(
+                {
+                    "pa_proof_bar": str(df.index[proof_idx]) if proof_idx <= last_idx else None,
+                    "pa_proof_close": round(proof_close, 6) if proof_close is not None else None,
+                    "pa_proof_ref_open": round(o, 6),
+                    "pa_proof_pass": bool(proof_pass),
+                    "pa_proof_rule": proof_rule,
+                }
+            )
+        return rec
+
+    # ── ประเภท A: ภายใน 15 แท่งก่อน signal (ใกล้สุดก่อน) เจอตัวแรกแล้วหยุด ──
+    a_scanned = 0
+    a_idx = None
+    a_floor = max(0, last_idx - 15)
+    for i in range(last_idx - 1, a_floor - 1, -1):
+        a_scanned += 1
+        row_i = df.iloc[i]
+        if _pa_zone_overlaps(row_i, sig_lo, sig_hi) and _pa_wick_ok(row_i, direction_u):
+            a_idx = i
+            break
+    if a_idx is not None:
+        pa_a = _make_pa_record("A", a_idx)
+        pa_a["pa_window_bars"] = 15
+        pa_a["note"] = (
+            f"PA A (ใกล้ ≤15 แท่ง): {pa_a['pa_type']} แท่ง {pa_a['pa_bar']} "
+            f"(ย้อน {pa_a['pa_bars_back']} แท่ง)"
+        )
+    else:
+        pa_a = {
+            "pass": False,
+            "found": False,
+            "pa_kind": "A",
+            "pa_window_bars": 15,
+            "pa_bars_scanned": a_scanned,
+            **base_zone,
+            "note": f"PA A: ไม่พบใน 15 แท่งก่อนแท่งสัญญาณ (ตรวจ {a_scanned} แท่ง)",
+        }
+
+    # ── ประเภท B: เริ่มแท่งที่ 16 ก่อน signal ย้อนจนหมดข้อมูล ──
+    if lookback is not None and int(lookback) > 0:
+        min_idx = max(0, last_idx - int(lookback))
+        b_cap_note = f" (จำกัด {int(lookback)} แท่ง)"
+    else:
+        min_idx = 0
+        b_cap_note = ""
+    b_floor = last_idx - 16
+    if b_floor < 0:
+        pa_b = {
+            "pass": False,
+            "found": False,
+            "pa_kind": "B",
+            **base_zone,
+            "note": "PA B: ไม่พบ — ข้อมูลหมด (มีแท่งก่อนแท่งสัญญาณน้อยกว่า 16 แท่ง)",
+        }
+    else:
+        touch_idx = None
+        for i in range(b_floor, min_idx - 1, -1):
+            if _pa_zone_overlaps(df.iloc[i], sig_lo, sig_hi):
+                touch_idx = i
+                break
+        if touch_idx is None:
+            pa_b = {
+                "pass": False,
+                "found": False,
+                "pa_kind": "B",
+                "pa_bars_scanned": b_floor - min_idx + 1,
+                **base_zone,
+                "note": (
+                    "PA B: ไม่พบ — ไม่พบแท่งที่แตะโซนก่อนหน้า"
+                    + (" (ข้อมูลหมด)" if min_idx == 0 else b_cap_note)
+                ),
+            }
+        else:
+            attempts: list[dict] = []
+            b_rec = None
+            for offset in range(0, 4):
+                idx = touch_idx - offset
+                if idx < min_idx:
+                    break
+                row_i = df.iloc[idx]
+                relation = "first_touch" if offset == 0 else f"older_{offset}"
+                info = {
+                    "pa_bar": str(df.index[idx]),
+                    "pa_bars_back": int(last_idx - idx),
+                    "pa_relation": relation,
+                    "pa_open": round(float(row_i["open"]), 6),
+                    "pa_high": round(float(row_i["high"]), 6),
+                    "pa_low": round(float(row_i["low"]), 6),
+                    "pa_close": round(float(row_i["close"]), 6),
+                }
+                if not _pa_zone_overlaps(row_i, sig_lo, sig_hi):
+                    attempts.append({**info, "in_zone": False, "reason": "outside_zone"})
+                    continue
+                if not _pa_wick_ok(row_i, direction_u):
+                    attempts.append(
+                        {
+                            **info,
+                            "in_zone": True,
+                            "pa_shape": False,
+                            "reason": "wick<=body",
+                        }
+                    )
+                    continue
+                rec = _make_pa_record("B", idx)
+                if not rec["pa_proof_pass"]:
+                    attempts.append(
+                        {
+                            **info,
+                            "in_zone": True,
+                            "pa_shape": True,
+                            "pa_shape_pass": True,
+                            "pa_proof_bar": rec.get("pa_proof_bar"),
+                            "pa_proof_close": rec.get("pa_proof_close"),
+                            "pa_proof_ref_open": rec.get("pa_proof_ref_open"),
+                            "pa_proof_pass": False,
+                            "reason": "30m_proof_fail",
+                        }
+                    )
+                    continue
+                rec["pa_relation"] = relation
+                rec["pa_touch_bar"] = str(df.index[touch_idx])
+                rec["pa_touch_bars_back"] = int(last_idx - touch_idx)
+                rec["pa_touch_offset"] = int(offset)
+                rec["note"] = (
+                    f"PA B (ย้อนหลัง): {rec['pa_type']} แท่ง {rec['pa_bar']} "
+                    f"(ย้อน {rec['pa_bars_back']} แท่ง, "
+                    f"{'แท่งแรกที่แตะโซน' if offset == 0 else f'ย้อนเพิ่ม {offset} แท่ง'}) · "
+                    f"พิสูจน์ 30 นาที: ปิด {rec['pa_proof_close']:.5f} "
+                    f"{'<' if direction_u == 'PUT' else '>'} open {rec['pa_proof_ref_open']:.5f} ผ่าน"
+                )
+                b_rec = rec
+                break
+            if b_rec is not None:
+                pa_b = b_rec
+            else:
+                pa_b = {
+                    "pass": False,
+                    "found": False,
+                    "pa_kind": "B",
+                    "pa_touch_bar": str(df.index[touch_idx]),
+                    "pa_touch_bars_back": int(last_idx - touch_idx),
+                    "attempts": attempts,
+                    **base_zone,
+                    "note": (
+                        f"PA B: ไม่พบ — แท่งแรกที่แตะโซน {df.index[touch_idx]} "
+                        "และย้อนเพิ่ม ≤3 แท่งไม่ผ่านเงื่อนไข"
+                    ),
+                }
+
+    passed = bool(pa_a.get("pass") or pa_b.get("pass"))
+    return {
+        "pass": passed,
+        "has_a": bool(pa_a.get("pass")),
+        "has_b": bool(pa_b.get("pass")),
+        "pa_a": pa_a,
+        "pa_b": pa_b,
+        "sr_zone_low": round(sig_lo, 6),
+        "sr_zone_high": round(sig_hi, 6),
+        "signal_close": round(last_close, 6),
+        "signal_high": round(float(last_row["high"]), 6),
+        "signal_low": round(float(last_row["low"]), 6),
+        "note": f"{pa_a.get('note', '')} · {pa_b.get('note', '')}",
+    }
+
+
+def derive_entry_pattern(conditions_log: dict | None, importance: int | None = None) -> str:
+    """ชื่อรูปแบบการเข้าออเดอร์ (metadata สำหรับเก็บสถิติ/วิเคราะห์น้ำหนักเช็คลิสต์แยกตามรูปแบบ)
+
+    - FAST_CALL_2A_OPEN_GT_2X_CLOSE : fast-call 2A
+    - FAST_CALL_2B_LOWER_WICK_GT_BODY : fast-call 2B
+    - BREAKOUT_TRUE_RETEST : breakout watch ยืนยัน true break (retest reject)
+    - BREAKOUT_FAKE_RECLAIM : breakout watch ยืนยัน fake break (ปิดกลับฝั่งเดิม)
+    - WICK_BOUNCE / WICK_TOUCH / CLOSE_TOUCH / TICK_TOUCH : Importance-1 แตะ EMA200
+    - EMA100_CROSS : Importance-2 ทะลุ EMA100
+    """
+    log = conditions_log or {}
+    rule = str(log.get("_breakout_fast_call_rule") or "")
+    if rule == "CALL_OPEN_GT_2X_CLOSE":
+        return "FAST_CALL_2A_OPEN_GT_2X_CLOSE"
+    if rule == "CALL_LOWER_WICK_GT_BODY":
+        return "FAST_CALL_2B_LOWER_WICK_GT_BODY"
+    if rule:
+        return f"FAST_CALL_{rule}"
+    conf = str(log.get("_breakout_confirmation") or log.get("_breakout_status") or "")
+    if conf == "TRUE_BREAKOUT_RETEST":
+        return "BREAKOUT_TRUE_RETEST"
+    if conf == "FAKE_BREAKOUT_RECLAIM":
+        return "BREAKOUT_FAKE_RECLAIM"
+    if conf == "FAST_CALL":
+        return "FAST_CALL"
+    touch = str(log.get("_touch_case") or "")
+    if touch in ("WICK_BOUNCE", "WICK_TOUCH", "CLOSE_TOUCH", "TICK_TOUCH"):
+        return touch
+    if touch == "BREAKOUT":
+        return "BREAKOUT"
+    if importance == 2:
+        return "EMA100_CROSS"
+    return ""
+
+
+def pa_passed_items(res: dict | None) -> list[dict]:
+    """คืนรายการ PA ที่ผ่าน (แยก A/B ชัดเจน) — รองรับ log แบบ flat เดิมด้วย"""
+    if not isinstance(res, dict):
+        return []
+    items: list[dict] = []
+    for key, kind in (("pa_a", "A"), ("pa_b", "B")):
+        it = res.get(key)
+        if isinstance(it, dict) and it.get("pass"):
+            out = dict(it)
+            out.setdefault("pa_kind", kind)
+            items.append(out)
+    if items:
+        return items
+    if res.get("pass") and res.get("pa_bar"):
+        out = dict(res)
+        out.setdefault("pa_kind", res.get("pa_kind") or "PA")
+        return [out]
+    return []
 
 
 def _cond6_pa_confirmation(
@@ -568,17 +776,19 @@ def _cond6_pa_confirmation(
     zone: dict | None = None,
     divergence_confirmed: bool | None = None,
     frac_zones_all=None,
-    lookback: int = 1000,
+    lookback: int | None = None,
     zone_lo: float | None = None,
     zone_hi: float | None = None,
     atr: float | None = None,
     tol_atr: float = 0.5,
 ) -> dict:
-    """PA confirmation — เวอร์ชัน 2026-12-18 รอบ 2: ตรวจ PA ย้อนหลังตามโซนไส้
-    (ราคาปิดสัญญาณต้องอยู่ในโซนไส้ของ PA เก่า ±tol; ย้อนไกลสุด lookback แท่ง)"""
+    """PA confirmation — กติกา 2026-12-21: แยก PA ประเภท A (ใกล้ ≤15 แท่ง)
+    และประเภท B (ย้อนหลัง ≥16 แท่ง + พิสูจน์ 30 นาที) ประเภทละ 1 ตัวแรกที่ผ่าน"""
     return _check_pa_confirmation_history(
         df,
         direction,
+        zone_lo=zone_lo,
+        zone_hi=zone_hi,
         atr=atr,
         tol_atr=tol_atr,
         lookback=lookback,
@@ -1140,12 +1350,14 @@ def score_setup(
     )
     cond["c5_adx"] = _cond5_adx(adx_val)
     _frac_zones_all = [(p, "H") for _, p in piv_h5] + [(p, "L") for _, p in piv_l5]
+    _pa_lb_raw = int(cfg.get("pa_history_max_bars", 0) or 0)
+    _pa_lb = _pa_lb_raw if _pa_lb_raw > 0 else None
     cond["c6_pa"] = _cond6_pa_confirmation(
         df,
         direction,
         atr=atr_val,
         tol_atr=float(cfg.get("pa_zone_tol_atr", 0.5)),
-        lookback=int(cfg.get("pa_history_max_bars", 1000) or 1000),
+        lookback=_pa_lb,
     )
     cond["c7_fractal_trend"] = _cond7_fractal_trend(structure, direction)
     cond["c8_grip"] = _cond8_grip(e200, cfg, symbol)
@@ -1325,6 +1537,12 @@ def score_setup(
                 "zone_high": round(zhi, 6),
             }
 
+    # entry_pattern metadata (2026-12-21): แยกชื่อรูปแบบการเข้าไว้เก็บสถิติ/วิเคราะห์
+    # น้ำหนักเช็คลิสต์แยกตามรูปแบบ (ไม่เปลี่ยนเงื่อนไขการยิง/คะแนน)
+    entry_pattern = derive_entry_pattern(cond, importance) if entry_trigger else ""
+    if entry_pattern:
+        cond["_entry_pattern"] = entry_pattern
+
     return SetupResult(
         timeframe=timeframe,
         target_hold_minutes=target_hold_minutes,
@@ -1351,4 +1569,5 @@ def score_setup(
         touch_case=("BREAKOUT" if breakout_confirmation else (touch_case or ""))
         if importance1
         else "",
+        entry_pattern=entry_pattern,
     )

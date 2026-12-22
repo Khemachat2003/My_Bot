@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pandas as pd
@@ -73,6 +74,8 @@ def test_breakout_fast_call_2a_fires_call_immediately():
     assert res.tier == "FIRE" and res.entry_trigger is True
     assert res.conditions_log.get("_breakout_status") == "FAST_CALL"
     assert res.conditions_log.get("_breakout_fast_call_rule") == "CALL_OPEN_GT_2X_CLOSE"
+    assert res.entry_pattern == "FAST_CALL_2A_OPEN_GT_2X_CLOSE"
+    assert res.conditions_log.get("_entry_pattern") == "FAST_CALL_2A_OPEN_GT_2X_CLOSE"
 
 
 def test_breakout_fast_call_2b_lower_wick_fires_call_immediately():
@@ -86,6 +89,10 @@ def test_breakout_fast_call_2b_lower_wick_fires_call_immediately():
     assert res.conditions_log.get("_breakout_fast_call_rule") in (
         "CALL_OPEN_GT_2X_CLOSE",
         "CALL_LOWER_WICK_GT_BODY",
+    )
+    assert res.entry_pattern in (
+        "FAST_CALL_2A_OPEN_GT_2X_CLOSE",
+        "FAST_CALL_2B_LOWER_WICK_GT_BODY",
     )
 
 
@@ -103,6 +110,7 @@ def test_breakout_confirmation_forces_fire_direction():
     assert res_true.importance == 1
     assert res_true.conditions_log.get("_breakout_status") == "TRUE_BREAKOUT_RETEST"
     assert res_true.touch_case == "BREAKOUT"
+    assert res_true.entry_pattern == "BREAKOUT_TRUE_RETEST"
 
     res_fake = score_setup(
         df,
@@ -114,6 +122,17 @@ def test_breakout_confirmation_forces_fire_direction():
     assert res_fake.direction == "CALL"
     assert res_fake.tier == "FIRE" and res_fake.entry_trigger is True
     assert res_fake.conditions_log.get("_breakout_status") == "FAKE_BREAKOUT_RECLAIM"
+    assert res_fake.entry_pattern == "BREAKOUT_FAKE_RECLAIM"
+    # helper derive_entry_pattern สำหรับ log เก่า/รูปแบบอื่น
+    assert sc.derive_entry_pattern({"_touch_case": "WICK_BOUNCE"}, 1) == "WICK_BOUNCE"
+    assert (
+        sc.derive_entry_pattern({"_breakout_fast_call_rule": "CALL_OPEN_GT_2X_CLOSE"}, 1)
+        == "FAST_CALL_2A_OPEN_GT_2X_CLOSE"
+    )
+    assert (
+        sc.derive_entry_pattern({"_breakout_fast_call_rule": "CALL_LOWER_WICK_GT_BODY"}, 1)
+        == "FAST_CALL_2B_LOWER_WICK_GT_BODY"
+    )
 
 
 def test_breakout_watch_evaluate_bar_matrix():
@@ -209,45 +228,143 @@ def test_setup_feed_watch_create_then_true_confirm(temp_db):
     assert row["status"] == "TRUE_BREAK" and row["bars_seen"] == 1
 
 
-def test_c6_pa_price_visit_then_5bars_window():
-    """กติกาใหม่: หาแท่งราคาเก่าล่าสุดที่เทรดในช่วง close..low ก่อน (ย้อนเกิน 15 แท่งได้)
-    แล้วตรวจ PA ที่แท่งนั้น + ย้อนได้ไม่เกิน 5 แท่ง (6 แท่ง = 30 นาที M5)"""
-    idx = pd.date_range("2026-12-18 00:00", periods=300, freq="5min", tz="UTC")
-    df = pd.DataFrame(
+def _flat_far_df(n=80, base=100.0, high=100.2, low=99.8):
+    idx = pd.date_range("2026-12-21 00:00", periods=n, freq="5min", tz="UTC")
+    return pd.DataFrame(
         {
-            "open": [110.0] * 300,
-            "high": [110.5] * 300,
-            "low": [109.5] * 300,
-            "close": [110.0] * 300,
+            "open": [base] * n,
+            "high": [high] * n,
+            "low": [low] * n,
+            "close": [base] * n,
         },
         index=idx,
     )
-    # signal bar ล่าสุด: close 100.0, low 99.5 → ช่วงค้นหา 99.5–100.0
-    df.iloc[-1] = [100.5, 100.8, 99.5, 100.0]
-    visit_idx = 100
-    # แท่งราคาเก่าล่าสุดที่เข้าโซน (High/Low ทับ 99.5–100) และไม่ใช่ PA
-    df.iloc[visit_idx] = [100.2, 100.4, 99.8, 100.0]  # body .2, lower .2 ไม่ > body
-    # PA Hammer อยู่ก่อนหน้า 5 แท่งจาก visit (window ต้องย้อนได้ถึง 5)
-    pa_idx = visit_idx - 5
-    df.iloc[pa_idx] = [99.9, 100.04, 99.0, 100.0]
-    res = _cond6_pa_confirmation(df, "CALL", atr=1.0, tol_atr=0.5, lookback=300)
+
+
+def _put_signal_df(n=80):
+    """แท่ง signal PUT โซน 105.10–105.50 — แท่งพื้นหลังอยู่ไกล (ไม่ทับโซน)"""
+    df = _flat_far_df(n)
+    df.iloc[-1] = [105.10, 105.50, 104.80, 104.90]
+    return df
+
+
+def test_c6_pa_a_first_match_only_and_b_data_exhausted():
+    """PA A ต้องเก็บตัวแรกที่เจอ (ใกล้สุด) ตัวเดียว; B ค้นจนหมดข้อมูลแล้วไม่เจอ"""
+    df = _put_signal_df(60)
+    top = len(df) - 1
+    # PA ใกล้ 2 ตัว (last-2 และ last-5) — ต้องเลือก last-2 ตัวเดียว
+    df.iloc[top - 2] = [105.20, 105.65, 105.10, 105.30]
+    df.iloc[top - 5] = [105.15, 105.55, 105.05, 105.25]
+    res = _cond6_pa_confirmation(df, "PUT")
     assert res["pass"] is True
-    assert res["pa_type"] == "Hammer"
-    assert res["pa_bar"] == str(idx[pa_idx])
-    assert res["pa_visit_bar"] == str(idx[visit_idx])
-    assert res["pa_bars_before_visit"] == 5
-    assert res["pa_bars_back"] == len(df) - 1 - pa_idx
-    assert res["pa_bars_back"] > 15  # ย้อนเกิน 15 แท่งได้
-    # lookback สั้นไป (ไม่เจอแท่ง visit) → fail
-    res_short = _cond6_pa_confirmation(df, "CALL", atr=1.0, tol_atr=0.5, lookback=50)
-    assert res_short["pass"] is False
-    # PA อยู่เกิน 5 แท่งก่อน visit (6 แท่ง) → fail และไม่ไปหาจุดเก่ากว่านั้น
-    df2 = df.copy()
-    df2.iloc[pa_idx] = [110.0, 110.5, 109.5, 110.0]
-    df2.iloc[visit_idx - 6] = [99.9, 100.04, 99.0, 100.0]
-    res2 = _cond6_pa_confirmation(df2, "CALL", atr=1.0, tol_atr=0.5, lookback=300)
-    assert res2["pass"] is False
-    assert res2.get("pa_visit_bar") == str(idx[visit_idx])
+    assert res["has_a"] is True and res["has_b"] is False
+    a = res["pa_a"]
+    assert a["pa_kind"] == "A"
+    assert a["pa_type"] in ("UpperWick_Rejection", "Inverted_Hammer")
+    assert a["pa_bar"] == str(df.index[top - 2])
+    assert a["pa_bars_back"] == 2
+    assert a["sr_zone_low"] == 105.10 and a["sr_zone_high"] == 105.50
+    assert a["pa_wick"] > a["pa_body"]
+    b = res["pa_b"]
+    assert b["pass"] is False and b["pa_kind"] == "B"
+    assert "ไม่พบ" in b["note"]
+    assert "PA A" in res["note"] and "PA B" in res["note"]
+
+
+def test_c6_pa_b_first_touch_then_3_older_with_30m_proof():
+    """PA B: แท่งแรกที่แตะโซนไม่ PA → ย้อน ≤3 แท่ง; ตัวที่ผ่าน 30 นาทีตัวแรกถูกเลือก"""
+    df = _put_signal_df(80)
+    top = len(df) - 1
+    touch = top - 30
+    # แท่งแรกที่แตะโซน: ไม่ PA (body 0.25, ไส้บน 0.10 < body)
+    df.iloc[touch] = [105.10, 105.45, 105.00, 105.35]
+    older1 = top - 31
+    # older1: PA shape ผ่าน แต่พิสูจน์ 30 นาที ไม่ผ่าน (แท่ง +6 close 110.10 > open 105.20)
+    df.iloc[older1] = [105.20, 105.60, 105.10, 105.30]
+    # ตั้ง +5 ให้ดูผ่านถ้าใช้ผิดแท่ง (104.20 < 105.20) — ต้องไม่ถูกใช้เพราะใช้ +6
+    df.iloc[older1 + 5] = [103.90, 104.50, 103.80, 104.20]
+    df.iloc[older1 + 6] = [109.90, 110.20, 109.80, 110.10]
+    # older2 = top-32 เป็นแท่งพื้นหลัง ไม่อยู่ในโซน
+    older3 = top - 33
+    # older3: PA shape ผ่าน + 30 นาทีผ่าน (close 104.20 < open 105.25)
+    df.iloc[older3] = [105.25, 105.65, 105.15, 105.35]
+    df.iloc[older3 + 6] = [104.00, 104.60, 103.80, 104.20]
+    res = _cond6_pa_confirmation(df, "PUT")
+    assert res["pass"] is True
+    assert res["has_a"] is False and res["has_b"] is True
+    b = res["pa_b"]
+    assert b["pa_kind"] == "B"
+    assert b["pa_type"] in ("UpperWick_Rejection", "Inverted_Hammer")
+    assert b["pa_bar"] == str(df.index[older3])
+    assert b["pa_bars_back"] == 33
+    assert b["pa_relation"] == "older_3"
+    assert b["pa_touch_bar"] == str(df.index[touch])
+    assert b["pa_touch_bars_back"] == 30
+    assert b["pa_proof_bar"] == str(df.index[older3 + 6])
+    assert abs(b["pa_proof_close"] - 104.20) < 1e-9
+    assert abs(b["pa_proof_ref_open"] - 105.25) < 1e-9
+    assert b["pa_proof_pass"] is True
+
+
+def test_c6_pa_b_first_touch_itself_pa_and_passes_proof():
+    df = _put_signal_df(60)
+    top = len(df) - 1
+    touch = top - 20
+    df.iloc[touch] = [105.25, 105.70, 105.15, 105.35]
+    df.iloc[touch + 6] = [104.00, 104.60, 103.80, 104.20]
+    res = _cond6_pa_confirmation(df, "PUT")
+    assert res["has_a"] is False and res["has_b"] is True
+    b = res["pa_b"]
+    assert b["pa_bar"] == str(df.index[touch])
+    assert b["pa_bars_back"] == 20
+    assert b["pa_relation"] == "first_touch"
+    assert b["pa_touch_bar"] == str(df.index[touch])
+    assert b["pa_touch_offset"] == 0
+    assert b["pa_proof_pass"] is True
+
+
+def test_c6_pa_b_max_3_older_then_stop():
+    """ครบ 3 แท่งย้อนหลังจากแท่งแรกที่แตะโซนแล้วต้องหยุด — แม้มี PA ผ่านอยู่เก่ากว่านั้น"""
+    df = _put_signal_df(80)
+    top = len(df) - 1
+    touch = top - 30
+    df.iloc[touch] = [105.10, 105.45, 105.00, 105.35]
+    # older1..3 = พื้นหลังอยู่นอกโซน (ไม่ผ่าน)
+    beyond = top - 34
+    # PA รูปทรงผ่าน แต่เกิน 3 แท่ง
+    df.iloc[beyond] = [105.25, 105.70, 105.15, 105.35]
+    df.iloc[beyond + 6] = [104.00, 104.60, 103.80, 104.20]  # 30m proof ผ่าน
+    res = _cond6_pa_confirmation(df, "PUT")
+    assert res["pass"] is False
+    assert res["has_a"] is False and res["has_b"] is False
+    b = res["pa_b"]
+    assert b["pa_touch_bar"] == str(df.index[touch])
+    assert len(b.get("attempts") or []) == 4
+    assert "ไม่พบ" in b["note"]
+
+
+def test_c6_pa_b_data_exhausted_before_16_bars():
+    df = _flat_far_df(10)
+    df.iloc[-1] = [105.10, 105.50, 104.80, 104.90]
+    res = _cond6_pa_confirmation(df, "PUT")
+    assert res["has_a"] is False and res["has_b"] is False
+    assert "ข้อมูลหมด" in res["pa_b"]["note"]
+
+
+def test_c6_pa_both_a_and_b_found_separately():
+    df = _put_signal_df(80)
+    top = len(df) - 1
+    df.iloc[top - 2] = [105.20, 105.65, 105.10, 105.30]  # A
+    b_idx = top - 20
+    df.iloc[b_idx] = [105.25, 105.70, 105.15, 105.35]  # B first touch PA
+    df.iloc[b_idx + 6] = [104.00, 104.60, 103.80, 104.20]
+    res = _cond6_pa_confirmation(df, "PUT")
+    assert res["pass"] is True and res["has_a"] is True and res["has_b"] is True
+    assert res["pa_a"]["pa_bar"] == str(df.index[top - 2])
+    assert res["pa_b"]["pa_bar"] == str(df.index[b_idx])
+    assert res["pa_a"]["pa_bars_back"] == 2
+    assert res["pa_b"]["pa_bars_back"] == 20
+    assert res["pa_a"]["pa_kind"] == "A" and res["pa_b"]["pa_kind"] == "B"
 
 
 def test_c12_sr_zone_logged_when_history_overlaps():
@@ -287,45 +404,88 @@ def test_sr_zone_log_db_and_api(api_client):
         pa_zone_low=3685.0,
         pa_zone_high=3688.0,
         pa_bars_back=12,
+        pa_kind="B",
+        pa_proof_bar_time="2026-12-17T22:30:00+00:00",
+        pa_proof_close=3688.2,
+        pa_proof_ref_open=3687.0,
+        pa_relation="first_touch",
     )
     assert zid > 0
     rows = db.fetch_recent_sr_zones(symbol="frxXAUUSD", timeframe="M5")
     assert rows and rows[0]["id"] == zid and rows[0]["pa_type"] == "Hammer"
+    assert rows[0]["pa_kind"] == "B" and rows[0]["pa_proof_close"] == 3688.2
     r = api_client.get("/api/sr-zones", params={"symbol": "frxXAUUSD", "timeframe": "M5"})
     assert r.status_code == 200
     body = r.json()
     assert isinstance(body, list) and body and body[0]["zone_low"] == 3685.43
+    assert body[0]["pa_kind"] == "B"
 
 
-def test_pa_price_visit_actual_cases_change02():
-    """เคสจริง 18/12:
-    - #3391 (09:30) ช่วง close..low 3681.74–3681.74 ไม่มีแท่งราคาเก่าแตะโซน → fail
-    - #3380/#3390 แบบใหม่: ต้องมีแท่งราคาเก่าเข้าโซน close..low และ PA ในแท่งนั้น ±5 แท่ง"""
-    idx = pd.date_range("2026-12-18 00:00", periods=30, freq="5min", tz="UTC")
-    df_bad = pd.DataFrame(
-        [{"open": 3690.0, "high": 3690.2, "low": 3689.8, "close": 3690.0} for _ in range(30)],
-        index=idx,
+def test_markers_api_exposes_pa_a_and_b_as_separate_items(api_client):
+    from backend import db
+
+    log = {
+        "c6_pa": {
+            "pass": True,
+            "has_a": True,
+            "has_b": True,
+            "sr_zone_low": 105.10,
+            "sr_zone_high": 105.50,
+            "pa_a": {
+                "pass": True,
+                "pa_kind": "A",
+                "pa_type": "UpperWick_Rejection",
+                "pa_bar": "2026-12-21 02:00:00+00:00",
+                "pa_bars_back": 1,
+                "pa_zone_low": 105.20,
+                "pa_zone_high": 105.65,
+            },
+            "pa_b": {
+                "pass": True,
+                "pa_kind": "B",
+                "pa_type": "Inverted_Hammer",
+                "pa_bar": "2026-12-20 23:10:00+00:00",
+                "pa_bars_back": 8,
+                "pa_zone_low": 105.15,
+                "pa_zone_high": 105.70,
+                "pa_proof_bar": "2026-12-20 23:40:00+00:00",
+                "pa_proof_close": 104.20,
+                "pa_proof_ref_open": 105.25,
+                "pa_proof_pass": True,
+                "pa_relation": "first_touch",
+            },
+        }
+    }
+    sid = db.insert_setup_signal(
+        signal_time="2026-12-21T02:05:00+00:00",
+        entry_price=104.90,
+        direction="PUT",
+        confidence=0.5,
+        horizon_min=30,
+        target_time="2026-12-21T02:35:00+00:00",
+        timeframe="M5",
+        score=5,
+        total=11,
+        tier="FIRE",
+        symbol="frxXAUUSD",
+        importance=1,
+        conditions_passed=5,
+        conditions_log_json=json.dumps(log),
+        entry_pattern="FAST_CALL_2A_OPEN_GT_2X_CLOSE",
     )
-    # แท่ง PA 07:45 (green) อยู่ไกลจากโซน 09:30
-    df_bad.iloc[5] = [3689.69, 3690.80, 3686.97, 3690.66]
-    df_bad.iloc[-1] = [3691.77, 3692.16, 3681.74, 3681.74]  # #3391
-    res_bad = _cond6_pa_confirmation(df_bad, "CALL", atr=3.6, tol_atr=0.5, lookback=100)
-    assert res_bad["pass"] is False
-
-    df_ok = pd.DataFrame(
-        [{"open": 3700.0, "high": 3700.5, "low": 3699.5, "close": 3700.0} for _ in range(30)],
-        index=idx,
-    )
-    visit_idx = 20
-    df_ok.iloc[visit_idx] = [3687.5, 3688.5, 3687.0, 3687.2]  # เข้าโซน 3685.43–3687.36 แต่ไม่ใช่ PA
-    df_ok.iloc[visit_idx - 2] = [3686.5, 3686.75, 3685.5, 3686.7]  # Hammer ใน window 5 แท่ง
-    df_ok.iloc[-1] = [3687.68, 3688.96, 3685.43, 3687.36]  # แท่ง #3390
-    res_ok = _cond6_pa_confirmation(df_ok, "CALL", atr=3.6, tol_atr=0.5, lookback=100)
-    assert res_ok["pass"] is True
-    assert res_ok["pa_type"] == "Hammer"
-    assert res_ok["pa_visit_bar"] == str(idx[visit_idx])
-    assert res_ok["pa_bars_before_visit"] == 2
-    assert res_ok["sr_zone_low"] == 3685.43 and res_ok["sr_zone_high"] == 3687.36
+    r = api_client.get("/api/signals/markers", params={"symbol": "frxXAUUSD", "limit": 20})
+    assert r.status_code == 200
+    rows = [m for m in r.json() if m.get("type") == "SETUP" and m.get("id") == sid]
+    assert len(rows) == 1
+    m = rows[0]
+    assert m["pa_has_a"] is True and m["pa_has_b"] is True
+    assert [it["pa_kind"] for it in m["pa_items"]] == ["A", "B"]
+    assert m["pa_items"][0]["pa_bar"] == "2026-12-21 02:00:00+00:00"
+    assert m["pa_items"][1]["pa_proof_close"] == 104.20
+    # fields เดิมยังอยู่ (ชี้ตัวแรก = A)
+    assert m["pa_passed"] is True and m["pa_type"] == "UpperWick_Rejection"
+    assert m["pa_bar"] == m["pa_items"][0]["pa_bar"]
+    assert m["entry_pattern"] == "FAST_CALL_2A_OPEN_GT_2X_CLOSE"
 
 
 def test_c6_pa_type_classification():

@@ -1,9 +1,9 @@
 """sr_zone_backfill — คำนวณ PA/S-R zone ย้อนหลังให้ setup_signals เดิม (M5)
 
-ใช้เมื่อ deploy ครั้งแรกแล้วยังไม่มีตัวอย่าง PA บนกราฟ:
-- คำนวณ `_check_pa_confirmation_history` (zone proximity) ณ แท่งสัญญาณย้อนหลัง
+กติกา PA 2026-12-21 (A/B แยกกัน ประเภทละ 1 ตัว):
+- คำนวณ `_check_pa_confirmation_history` (PA A ใกล้ ≤15 แท่ง + PA B ย้อนหลัง ≥16 แท่ง + 30 นาที)
 - เก็บผลไว้ที่ conditions_log_json["_pa_zone"] (ไม่แก้ c6_pa เดิม/คะแนน)
-- ถ้า PA ผ่าน → บันทึกโซนลงตาราง `sr_zones` (idempotent ต่อ signal_id)
+- ถ้า PA ผ่าน → บันทึกโซนลงตาราง `sr_zones` แยกแถวต่อประเภท A/B (idempotent ต่อ signal_id)
 
 Usage:
   python -m backend.sr_zone_backfill --symbols frxXAUUSD --limit 30
@@ -31,8 +31,8 @@ def backfill(
 ):
     path = str(Path(db_path) if db_path else Path(_conn.DB_PATH))
     cfg = sc.load_config() or {}
-    lookback = int(cfg.get("pa_history_max_bars", 1000) or 1000)
-    tol_atr = float(cfg.get("pa_zone_tol_atr", 0.5))
+    _lb_raw = int(cfg.get("pa_history_max_bars", 0) or 0)
+    lookback = _lb_raw if _lb_raw > 0 else None
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     out: list[dict] = []
@@ -44,7 +44,6 @@ def backfill(
             m5 = build_bars_from_m1(m1, "M5")
             if m5.empty:
                 continue
-            atr_series = sc._calc_atr(m5["high"], m5["low"], m5["close"], 14)
             rows = conn.execute(
                 "SELECT id, signal_time, symbol, timeframe, direction, conditions_log_json "
                 "FROM setup_signals WHERE symbol = ? AND timeframe = 'M5' "
@@ -64,16 +63,9 @@ def backfill(
                     direction = str(r["direction"] or "").upper()
                     if direction not in ("CALL", "PUT"):
                         continue
-                    bar = hist.iloc[-1]
-                    zlo, zhi = sc._sr_zone_for_bar(bar, direction)
-                    atr = float(atr_series.loc[bar_open])
                     res = sc._check_pa_confirmation_history(
                         hist,
                         direction,
-                        zone_lo=zlo,
-                        zone_hi=zhi,
-                        atr=atr,
-                        tol_atr=tol_atr,
                         lookback=lookback,
                     )
                     res["computed_backfill_at"] = datetime.now(timezone.utc).isoformat()
@@ -91,21 +83,28 @@ def backfill(
                     if not dry_run:
                         conn.execute("DELETE FROM sr_zones WHERE signal_id = ?", (int(r["id"]),))
                         conn.commit()
-                    if not dry_run and res.get("pass") and res.get("sr_zone_low") is not None:
-                        sr_db.insert_sr_zone(
-                            signal_id=int(r["id"]),
-                            symbol=sym,
-                            timeframe="M5",
-                            direction=direction,
-                            signal_time=r["signal_time"],
-                            zone_low=float(res["sr_zone_low"]),
-                            zone_high=float(res["sr_zone_high"]),
-                            pa_type=res.get("pa_type"),
-                            pa_bar_time=res.get("pa_bar"),
-                            pa_zone_low=res.get("pa_zone_low"),
-                            pa_zone_high=res.get("pa_zone_high"),
-                            pa_bars_back=res.get("pa_bars_back"),
-                        )
+                    items = sc.pa_passed_items(res)
+                    if not dry_run:
+                        for item in items:
+                            sr_db.insert_sr_zone(
+                                signal_id=int(r["id"]),
+                                symbol=sym,
+                                timeframe="M5",
+                                direction=direction,
+                                signal_time=r["signal_time"],
+                                zone_low=float(item.get("sr_zone_low", res["sr_zone_low"])),
+                                zone_high=float(item.get("sr_zone_high", res["sr_zone_high"])),
+                                pa_type=item.get("pa_type"),
+                                pa_bar_time=item.get("pa_bar"),
+                                pa_zone_low=item.get("pa_zone_low"),
+                                pa_zone_high=item.get("pa_zone_high"),
+                                pa_bars_back=item.get("pa_bars_back"),
+                                pa_kind=item.get("pa_kind"),
+                                pa_proof_bar_time=item.get("pa_proof_bar"),
+                                pa_proof_close=item.get("pa_proof_close"),
+                                pa_proof_ref_open=item.get("pa_proof_ref_open"),
+                                pa_relation=item.get("pa_relation"),
+                            )
                     out.append(
                         {
                             "id": int(r["id"]),
@@ -114,9 +113,9 @@ def backfill(
                             "direction": direction,
                             "bar_open": str(bar_open),
                             "pass": bool(res.get("pass")),
-                            "pa_type": res.get("pa_type"),
-                            "pa_bar": res.get("pa_bar"),
-                            "pa_bars_back": res.get("pa_bars_back"),
+                            "pa_a_pass": bool(res.get("has_a")),
+                            "pa_b_pass": bool(res.get("has_b")),
+                            "pa_items": items,
                             "sr_zone_low": res.get("sr_zone_low"),
                             "sr_zone_high": res.get("sr_zone_high"),
                             "note": res.get("note"),
@@ -149,13 +148,22 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         _conn.DB_PATH = prev
     passed = [x for x in res if x["pass"]]
-    print(f"[sr_zone_backfill] scanned={len(res)} pa_pass={len(passed)}")
+    n_a = sum(1 for x in passed if x.get("pa_a_pass"))
+    n_b = sum(1 for x in passed if x.get("pa_b_pass"))
+    n_rows = sum(len(x.get("pa_items") or []) for x in passed)
+    print(
+        f"[sr_zone_backfill] scanned={len(res)} pa_pass={len(passed)} "
+        f"(A={n_a} B={n_b} rows={n_rows})"
+    )
     for x in passed[:10]:
-        print(
-            f"  #{x['id']} {x['signal_time']} {x['direction']} PA={x['pa_type']} "
-            f"bars_back={x['pa_bars_back']} zone={x['sr_zone_low']}–{x['sr_zone_high']} "
-            f"pa_bar={x['pa_bar']}"
-        )
+        for it in x.get("pa_items") or []:
+            print(
+                f"  #{x['id']} {x['signal_time']} {x['direction']} "
+                f"PA {it.get('pa_kind')}={it.get('pa_type')} "
+                f"bars_back={it.get('pa_bars_back')} "
+                f"zone={it.get('sr_zone_low')}–{it.get('sr_zone_high')} "
+                f"pa_bar={it.get('pa_bar')}"
+            )
     return 0
 
 

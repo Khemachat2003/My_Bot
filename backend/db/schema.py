@@ -227,6 +227,11 @@ def init_db() -> None:
             pa_zone_low REAL,
             pa_zone_high REAL,
             pa_bars_back INTEGER,
+            pa_kind TEXT,
+            pa_proof_bar_time TEXT,
+            pa_proof_close REAL,
+            pa_proof_ref_open REAL,
+            pa_relation TEXT,
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_sr_zones_symbol
@@ -277,6 +282,19 @@ def init_db() -> None:
         conn.execute("ALTER TABLE tick_touch_log ADD COLUMN tf TEXT NOT NULL DEFAULT 'M1'")
     if "params_version" not in ttl_cols:
         conn.execute("ALTER TABLE tick_touch_log ADD COLUMN params_version TEXT")
+
+    # Migration: PA A/B (2026-12-21) — sr_zones แยกประเภท A/B + หลักฐานพิสูจน์ 30 นาที
+    sz_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sr_zones)").fetchall()}
+    for _c, _t in (
+        ("pa_kind", "TEXT"),
+        ("pa_proof_bar_time", "TEXT"),
+        ("pa_proof_close", "REAL"),
+        ("pa_proof_ref_open", "REAL"),
+        ("pa_relation", "TEXT"),
+    ):
+        if _c not in sz_cols:
+            conn.execute(f"ALTER TABLE sr_zones ADD COLUMN {_c} {_t}")
+    conn.commit()
 
     # Migration: model registry — active model tracking (persisted artifacts fix)
     mreg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(model_registry)").fetchall()}
@@ -360,6 +378,14 @@ def init_db() -> None:
             conn.execute(f"ALTER TABLE setup_signals ADD COLUMN {_c} INTEGER")
     if "conditions_log_json" not in scols2:
         conn.execute("ALTER TABLE setup_signals ADD COLUMN conditions_log_json TEXT")
+    # Migration: entry_pattern (2026-12-21) — ชื่อรูปแบบการเข้า แยกเก็บสถิติ/วิเคราะห์น้ำหนักเช็คลิสต์
+    scols3 = {r["name"] for r in conn.execute("PRAGMA table_info(setup_signals)").fetchall()}
+    if "entry_pattern" not in scols3:
+        conn.execute("ALTER TABLE setup_signals ADD COLUMN entry_pattern TEXT")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_setup_signals_entry_pattern "
+            "ON setup_signals(entry_pattern)"
+        )
     conn.commit()
 
     # Migration: ตาราง prices เก่า (ยุคก่อนมีคอลัมน์ symbol) → เพิ่ม symbol

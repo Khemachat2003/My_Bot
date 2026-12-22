@@ -112,3 +112,11 @@
 |---|---|---|---|
 | GET | `/api/sr-zones` | `symbol?`, `timeframe?`, `limit`(≤500) | list S/R zones ที่ log จาก signal ที่ PA ผ่าน (`zone_low/high`, `pa_type`, `pa_bar_time`, `pa_zone_low/high`, `pa_bars_back`) |
 | GET | `/api/signals/markers` | เดิม | SETUP markers เพิ่ม `pa_passed, pa_type, pa_bar, sr_zone_low, sr_zone_high, pa_zone_low, pa_zone_high, pa_bars_back, sr_zone_logged` (field เดิมครบ) |
+
+## อัปเดต 2026-12-21 (PA A/B แยกประเภท · ประเภทละ 1 ตัว)
+| Method | Path | ข้อมูลเข้า | คืน (เพิ่มต่อท้าย) |
+|---|---|---|---|
+| GET | `/api/sr-zones` | เดิม | แต่ละแถวเพิ่ม `pa_kind` (`A`/`B`), `pa_proof_bar_time`, `pa_proof_close`, `pa_proof_ref_open`, `pa_relation` (`first_touch`/`older_1..3`) — 1 signal อาจมี 2 แถว (A+B) |
+| GET | `/api/signals/markers` | เดิม | เพิ่ม `entry_pattern` (ชื่อรูปแบบการเข้า เช่น `FAST_CALL_2A_OPEN_GT_2X_CLOSE`, `FAST_CALL_2B_LOWER_WICK_GT_BODY`, `BREAKOUT_TRUE_RETEST`, `BREAKOUT_FAKE_RECLAIM`, `WICK_BOUNCE`), `pa_items` (array ของ PA ที่ผ่าน แยก A/B แต่ละตัวมี `pa_kind`, `pa_type`, `pa_bar`, `pa_bars_back`, `pa_zone_low/high`, `sr_zone_low/high`, `pa_proof_bar`, `pa_proof_close`, `pa_proof_ref_open`, `pa_proof_pass`, `pa_relation`), `pa_kind`, `pa_has_a`, `pa_has_b` — field เดิมชี้ตัวแรกสุดเพื่อ backward compat |
+| GET | `/api/signals` | เดิม | แต่ละแถวมีคอลัมน์ `entry_pattern` (สำหรับจัดกลุ่มวิเคราะห์น้ำหนักเช็คลิสต์แยกตามรูปแบบการเข้า; แถวเก่าอาจเป็นค่าว่าง แล้ว fallback derive จาก `conditions_log_json`) |
+| log c6_pa | `conditions_log_json.c6_pa` | - | โครงใหม่มี `pass/has_a/has_b/pa_a/pa_b/note`; `pa_a` และ `pa_b` แยก object ชัดเจน (รองรับ flat เดิมในข้อมูลเก่า) |

@@ -8,6 +8,7 @@ import { _bbArr, _emaArr, _normLW, _smaArr } from './seriesTransforms.js';
 import { adx, fractal, rsi } from '../../shared/lib/indicators.js';
 import { fetchJSON } from '../../shared/api/client.js';
 import { initChartTooltip } from './chartTooltip.js';
+import { PaZonePrimitive, computePaZones, extractPaItems } from './paZones.js';
 import { fractalMarkerStyle, markerBarShiftSec, signalMarkerStyle } from './markerStyle.js';
 
 let lastCandles=[];
@@ -56,6 +57,17 @@ let lwTradeData=[];
 let _lwFitKey='';   // จำ TF+symbol → fitContent เฉพาะตอนเปลี่ยน
 let _lwLastSig=null; // จำแท่งท้ายสุด+สัญญาณ → ข้าม redraw ซ้ำตอน refresh
 let _lwPrevCount=0;  // จำจำนวนแท่งก่อนหน้า → กันข้อมูลหายชั่วคราวทำให้กราฟหดเหลือ 1-2 แท่ง
+const _paZonePrimitive=new PaZonePrimitive();
+let _paZoneSeries=null;
+function _applyPaZones(zones, series){
+  if(!series) return;
+  if(_paZoneSeries!==series){
+    if(_paZoneSeries){ try{ _paZoneSeries.detachPrimitive(_paZonePrimitive); }catch(e){} }
+    _paZoneSeries=series;
+    try{ series.attachPrimitive(_paZonePrimitive); }catch(e){ console.error('pa zone attach fail',e); }
+  }
+  _paZonePrimitive.setZones(zones);
+}
 
 // ═══ C-17: Load more ประวัติฝั่งซ้าย — เลื่อนชนขอบซ้ายแล้วดึงเพิ่ม "เท่าที่ระบบดึงได้จริง" ═══
 // เมื่อหมด (API cap 1000 แท่ง หรือ Deriv ไม่มีประวัติเพิ่มให้) → ล็อกขอบซ้ายแบบแข็ง
@@ -204,10 +216,16 @@ function drawLWChart(prices,markers,tf,opts){
     // Redesign core: ไม่ใส่ข้อความบน canvas — รายละเอียดแสดงเมื่อแตะ marker/ใช้รายการสัญญาณแทน
     placedSignalMarkers.push({logical:barTimes.indexOf(barTime), time:barTime, raw:m});
     // 2026-12-18: mark แท่ง PA (historical rejection candle) ด้วยสี่เหลี่ยมสีส้ม + ตัวอักษร PA
-    if(m.type==='SETUP' && m.pa_passed && m.pa_bar){
-      const paTime=snapToBar({t:m.pa_bar},0);
-      if(paTime!=null){
-        const key=String(paTime)+'|'+String(m.pa_type||'');
+    // 2026-12-21: แสดงแยก PA ประเภท A / B (pa_items) — ประเภทละ 1 ตัว
+    if(m.type==='SETUP'){
+      const paItems=extractPaItems(m);
+      for(const pa of paItems){
+        if(!pa||!pa.pa_bar) continue;
+        const paTime=snapToBar({t:pa.pa_bar},0);
+        if(paTime==null) continue;
+        const kind=String(pa.pa_kind||'').toUpperCase();
+        const label=(kind==='A'||kind==='B') ? `PA ${kind}` : 'PA';
+        const key=String(paTime)+'|'+label+'|'+String(pa.pa_type||'');
         if(!_paSeen.has(key)){
           _paSeen.add(key);
           paMarkerList.push({
@@ -215,16 +233,19 @@ function drawLWChart(prices,markers,tf,opts){
             color:'#F59E0B',
             position:m.direction==='CALL'?'aboveBar':'belowBar',
             shape:'square',
-            text:'PA',
+            text:label,
           });
         }
         placedSignalMarkers.push({
           logical:barTimes.indexOf(paTime), time:paTime,
           raw:{
-            type:'PA', symbol:m.symbol, direction:m.direction, pa_type:m.pa_type,
-            pa_bar:m.pa_bar, price:m.price, timeframe:m.timeframe,
-            sr_zone_low:m.sr_zone_low, sr_zone_high:m.sr_zone_high,
-            pa_zone_low:m.pa_zone_low, pa_zone_high:m.pa_zone_high, ts:m.pa_bar,
+            type:'PA', pa_kind:kind, symbol:m.symbol, direction:m.direction, pa_type:pa.pa_type,
+            pa_bar:pa.pa_bar, price:m.price, timeframe:m.timeframe,
+            sr_zone_low:pa.sr_zone_low??m.sr_zone_low, sr_zone_high:pa.sr_zone_high??m.sr_zone_high,
+            pa_zone_low:pa.pa_zone_low, pa_zone_high:pa.pa_zone_high,
+            pa_bars_back:pa.pa_bars_back, pa_proof_bar:pa.pa_proof_bar,
+            pa_proof_close:pa.pa_proof_close, pa_proof_ref_open:pa.pa_proof_ref_open,
+            pa_relation:pa.pa_relation, ts:pa.pa_bar,
           },
         });
       }
@@ -250,6 +271,8 @@ function drawLWChart(prices,markers,tf,opts){
   const markerList=[...sigMarkerList,...paMarkerList,...fractalMarkers].sort((a,b)=>a.time-b.time);
   const targetSeries=chartType==='line'?lwLine:lwCandle;
   if(targetSeries) targetSeries.setMarkers(markerList);
+  // 2026-12-21: โซนแนวนอนจากแท่ง PA A/B ลากไปข้างหน้าจนกว่าจะถูก invalidate
+  _applyPaZones(computePaZones(bars, markers, { snapToBar }), targetSeries);
   // fitContent เฉพาะครั้งแรก / เปลี่ยน TF / เปลี่ยน symbol — ไม่รบกวน zoom/pan ที่ผู้ใช้ตั้งไว้
   if(isNewView) lwChart.timeScale().fitContent();
 

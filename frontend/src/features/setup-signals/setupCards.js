@@ -84,6 +84,7 @@ function renderSetupCompact(s) {
   const tier = s.tier || 'NONE';
   const symbol = String(s.symbol || '').replace(/^frx/, '');
   const bias = s.bias ? String(s.bias).replace(/_/g, ' ') : '';
+  const entryPattern = s.entry_pattern || log._entry_pattern || '';
   const tf = s.timeframe || 'M5';
   const v2 = _v2Chip(log);
   return `<div class="setup-row checklist" data-sym="${_esc(symbol)}|${_esc(tf)}" data-toggle-self="expanded">
@@ -99,6 +100,7 @@ function renderSetupCompact(s) {
         <span class="fp-badge ${tier === 'FIRE' ? 'bull' : tier === 'WATCH' ? 'warn' : 'muted'}">${TIER_ACTION[tier] || TIER_ACTION.NONE}</span>
         <span>${_esc(tf)}</span>
         ${bias ? `<span>${_esc(bias)}</span>` : ''}
+        ${entryPattern ? `<span class="fp-muted" title="Entry pattern">${_esc(String(entryPattern).replace(/_/g, ' '))}</span>` : ''}
         ${v2}
       </div>
       ${_conditionRows(log)}

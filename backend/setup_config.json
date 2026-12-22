@@ -10,7 +10,7 @@
   "ema200_near_tol_pct": 0.20,
   "ema100_tol_pct": 0.02,
   "rejection_lookback": 10,
-  "pa_history_max_bars": 1000,
+  "pa_history_max_bars": 0,
   "pa_zone_tol_atr": 0.5,
   "fractal": {
     "left": 7,
