@@ -45,7 +45,8 @@ def backfill(
             if m5.empty:
                 continue
             rows = conn.execute(
-                "SELECT id, signal_time, symbol, timeframe, direction, conditions_log_json "
+                "SELECT id, signal_time, symbol, timeframe, direction, importance, "
+                "entry_pattern, conditions_log_json "
                 "FROM setup_signals WHERE symbol = ? AND timeframe = 'M5' "
                 "ORDER BY id DESC LIMIT ?",
                 (sym, int(limit)),
@@ -73,11 +74,23 @@ def backfill(
                         log = json.loads(r["conditions_log_json"] or "{}")
                     except Exception:
                         log = {}
+                    ep = (
+                        r["entry_pattern"]
+                        or log.get("_entry_pattern")
+                        or sc.derive_entry_pattern(log, r["importance"])
+                    )
+                    if ep:
+                        log["_entry_pattern"] = ep
                     log["_pa_zone"] = res
                     if not dry_run:
                         conn.execute(
-                            "UPDATE setup_signals SET conditions_log_json=? WHERE id=?",
-                            (json.dumps(log, ensure_ascii=False, default=str), int(r["id"])),
+                            "UPDATE setup_signals SET conditions_log_json=?, entry_pattern=? "
+                            "WHERE id=?",
+                            (
+                                json.dumps(log, ensure_ascii=False, default=str),
+                                ep or None,
+                                int(r["id"]),
+                            ),
                         )
                         conn.commit()
                     if not dry_run:

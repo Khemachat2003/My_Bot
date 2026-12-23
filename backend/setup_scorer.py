@@ -1539,7 +1539,12 @@ def score_setup(
 
     # entry_pattern metadata (2026-12-21): แยกชื่อรูปแบบการเข้าไว้เก็บสถิติ/วิเคราะห์
     # น้ำหนักเช็คลิสต์แยกตามรูปแบบ (ไม่เปลี่ยนเงื่อนไขการยิง/คะแนน)
-    entry_pattern = derive_entry_pattern(cond, importance) if entry_trigger else ""
+    # ต้องส่ง touch_case เข้าไปด้วย เพราะ cond ยังไม่มี _touch_case ตอนนี้
+    # (setup_feed เพิ่ม _touch_case ตอน serialize เท่านั้น)
+    _pattern_log = dict(cond)
+    if touch_case and "_touch_case" not in _pattern_log:
+        _pattern_log["_touch_case"] = touch_case
+    entry_pattern = derive_entry_pattern(_pattern_log, importance) if entry_trigger else ""
     if entry_pattern:
         cond["_entry_pattern"] = entry_pattern
 

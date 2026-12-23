@@ -249,7 +249,9 @@ def test_v2_disabled_by_default_keeps_legacy_fire(monkeypatch):
     assert res.importance == 1
     assert res.tier == "FIRE"
     assert res.entry_trigger is True
-    assert len(res.conditions_log) == 11
+    assert res.entry_pattern == "WICK_BOUNCE"
+    assert res.conditions_log.get("_entry_pattern") == "WICK_BOUNCE"
+    assert len([k for k in res.conditions_log if not k.startswith("_")]) == 11
     assert "_v2_gate" not in res.conditions_log
 
 
