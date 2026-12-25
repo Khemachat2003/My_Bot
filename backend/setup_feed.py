@@ -114,6 +114,31 @@ DAILY_CAP = _int_env("SETUP_DAILY_CAP", DAILY_CAP)
 MARKET_OPEN_COOLDOWN_MIN = _int_env("SETUP_MARKET_OPEN_COOLDOWN_MINUTES", 15)
 
 
+def _summarize_conditions(conditions_log: dict) -> tuple[str, str]:
+    """สรุปเช็คลิสต์เป็นข้อความ (รายการผ่าน + ทุกข้อ) สำหรับ Telegram ALERT
+
+    ข้ามค่าที่ไม่ใช่ dict — metadata string อย่าง _touch_case/_entry_pattern
+    (เพิ่มตั้งแต่ v1.0.41/42) มิฉะนั้น v.get("pass") จะชน AttributeError ทุกครั้ง
+    ที่ยิงสัญญาณ และข้อความ ALERT จะไม่ถูกส่งถึง Telegram เลย
+    (บั๊ก Telegram เงียบ 23-25/12/2026 — ดู WORKLOG 2026-12-25)
+    """
+    passed_names = [
+        k.replace("c", "").replace("_", " ")
+        for k, v in conditions_log.items()
+        if isinstance(v, dict) and v.get("pass")
+    ]
+    checklist_txt = ", ".join(passed_names) if passed_names else "none"
+    all_checks = []
+    for k, v in conditions_log.items():
+        if not isinstance(v, dict):
+            continue
+        label = k.replace("c", "").replace("_", " ")
+        val = "✅" if v.get("pass") else "❌"
+        note = (v.get("note") or "")[:40]
+        all_checks.append(f"{val} {label}: {note}")
+    return checklist_txt, "\n".join(all_checks)
+
+
 class SetupFeedEngine:
     def __init__(self, symbol: str = SYMBOL):
         db.init_db()
@@ -820,21 +845,10 @@ class SetupFeedEngine:
                 if gate_agree is not None:
                     gate_txt = "เห็นพ้อง ✅" if gate_agree == 1 else "ขัดแย้ง ⛔"
                     gate_txt += f" (gold1h {gold_slope:+.2f}% | DXY24 {dxy_slope:+.2f}%)"
-                passed_names = [
-                    k.replace("c", "").replace("_", " ")
-                    for k, v in result.conditions_log.items()
-                    if v.get("pass")
-                ]
-                checklist_txt = ", ".join(passed_names) if passed_names else "none"
-
-                # แสดง checklist values ทั้งหมด (pass + fail)
-                all_checks = []
-                for k, v in result.conditions_log.items():
-                    label = k.replace("c", "").replace("_", " ")
-                    val = "✅" if v.get("pass") else "❌"
-                    note = (v.get("note") or "")[:40]
-                    all_checks.append(f"{val} {label}: {note}")
-                all_checks_txt = "\n".join(all_checks)
+                # 🔧 FIX 2026-12-25: conditions_log มี metadata string แล้ว
+                # (_touch_case/_entry_pattern จาก v1.0.41/42) — ต้องข้ามค่า non-dict
+                # ไม่งั้น v.get("pass") ชน AttributeError → ALERT ไม่ถึง Telegram
+                checklist_txt, all_checks_txt = _summarize_conditions(result.conditions_log)
 
                 touch_label = ""
                 if result.touch_case:
